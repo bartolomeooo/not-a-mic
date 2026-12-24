@@ -1,11 +1,23 @@
-name: Bug report
-description: Something does not work
+name: Something does not work
+description: Report a bug
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting this. Only the fields with a star are needed, but the more you fill in, the faster it gets fixed.
   - type: textarea
     attributes:
       label: What happened?
-      description: What did you do, what did you expect, and what happened instead?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can we see it too?
+      value: |
+        1. Add a source:
+        2. Choose "Not a Mic" in:
+        3.
     validations:
       required: true
   - type: dropdown
@@ -20,8 +32,25 @@ body:
       placeholder: macOS 15.6, Ubuntu 26.04 with PipeWire, Windows 11
     validations:
       required: true
+  - type: dropdown
+    attributes:
+      label: How did you get the app?
+      options: [Install command, Releases page, Built it myself]
+  - type: dropdown
+    attributes:
+      label: Does the test tone work?
+      description: Add source > Test tone, then listen in another app. This tells us whether the source or the virtual microphone is the problem.
+      options: ["Yes", "No", I did not try]
   - type: textarea
     attributes:
       label: Devices
-      description: Output of `not-a-mic --list-devices`, or `cargo run -- --list-devices` from the source code. Remove device names you do not want to share.
+      description: |
+        Run the app with `--list-devices` and paste the result. Remove any names you do not want to share.
+
+        - macOS: `"/Applications/Not a Mic.app/Contents/MacOS/not-a-mic" --list-devices`
+        - Linux: `~/.local/bin/not-a-mic --list-devices`
+        - From the source code: `cargo run -- --list-devices`
       render: text
+  - type: textarea
+    attributes:
+      label: Screenshots or anything else
