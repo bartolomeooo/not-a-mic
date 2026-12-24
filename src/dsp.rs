@@ -36,8 +36,8 @@ impl Meter {
     }
 }
 
-pub fn db_to_gain(db: f32) -> f32 {
-    if db <= -60.0 { 0.0 } else { 10f32.powf(db / 20.0) }
+pub fn volume_to_gain(volume: f32) -> f32 {
+    volume * volume
 }
 
 pub struct ChannelParams {
@@ -61,7 +61,6 @@ impl Default for ChannelParams {
 }
 
 pub struct MasterParams {
-    pub gain: AtomicF32,
     pub mute: AtomicBool,
     pub meter: Meter,
     pub monitor_gain: AtomicF32,
@@ -70,7 +69,6 @@ pub struct MasterParams {
 impl Default for MasterParams {
     fn default() -> Self {
         Self {
-            gain: AtomicF32::new(1.0),
             mute: AtomicBool::new(false),
             meter: Meter::default(),
             monitor_gain: AtomicF32::new(1.0),
@@ -273,8 +271,7 @@ impl Mixer {
                 reader.begin_block(frames);
             }
         }
-        let master_target =
-            if self.master.mute.load(Relaxed) { 0.0 } else { self.master.gain.get() };
+        let master_target = if self.master.mute.load(Relaxed) { 0.0 } else { 1.0 };
 
         let mut peak = 0f32;
         for i in 0..frames {

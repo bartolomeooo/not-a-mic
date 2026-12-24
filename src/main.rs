@@ -1,35 +1,40 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app;
+mod audio;
 mod config;
 mod dsp;
 mod engine;
 mod platform;
+mod ui;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use config::Config;
 use engine::Engine;
 use std::path::PathBuf;
 use std::time::Duration;
 
 const HELP: &str = "\
-PatchMic: mix any audio inputs into one virtual microphone
+Not a Mic: mix any audio inputs into one virtual microphone
 
-Usage: patchmic [options]
+Usage: not-a-mic [options]
 
   --headless        run the saved mix without a window
-  --list-devices    print audio devices and exit
+  --install-mic     add the virtual microphone to the system
+  --uninstall-mic   remove the virtual microphone from the system
+  --list-devices    print audio devices
   --config <file>   use another config file
   --help            show this help";
 
 fn main() -> Result<()> {
-    let (mut headless, mut list, mut path) = (false, false, None);
+    let (mut headless, mut path) = (false, None);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--headless" => headless = true,
-            "--list-devices" => list = true,
-            "--config" => path = args.next().map(PathBuf::from),
+            "--config" => path = Some(args.next().context("--config needs a file")?.into()),
+            "--install-mic" => return platform::install_mic(),
+            "--uninstall-mic" => return platform::uninstall_mic(),
+            "--list-devices" => return print_devices(),
             "--help" | "-h" => {
                 println!("{HELP}");
                 return Ok(());
@@ -37,80 +42,62 @@ fn main() -> Result<()> {
             other => bail!("unknown option {other}\n\n{HELP}"),
         }
     }
-
-    let setup_error = platform::ensure_virtual_mic().err();
-
-    if list {
-        for d in engine::list_devices(&engine::host())? {
-            let kind = match (d.input, d.output) {
-                (true, true) => "in/out",
-                (true, false) => "in",
-                _ => "out",
-            };
-            let mark = if d.output && platform::is_virtual_output(&d.device.name) {
-                "  [virtual mic]"
-            } else {
-                ""
-            };
-            println!("{kind:7} {}  ({}){mark}", d.device.name, d.device.id);
-        }
-        return Ok(());
-    }
-
-    let path = path.map_or_else(Config::default_path, Ok)?;
+    let path: PathBuf = path.map_or_else(Config::default_path, Ok)?;
     let config = Config::load(&path)?;
-    if headless {
-        if let Some(e) = setup_error {
-            return Err(e);
-        }
-        return run_headless(config);
-    }
+    if headless { run_headless(config) } else { run_window(config, path) }
+}
 
+fn run_window(config: Config, path: PathBuf) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("PatchMic")
-            .with_inner_size([620.0, 560.0])
-            .with_min_inner_size([520.0, 380.0]),
+            .with_title("Not a Mic")
+            .with_inner_size([460.0, 620.0])
+            .with_min_inner_size([400.0, 420.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "patchmic",
+        "not-a-mic",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, config, path)))),
+        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, config, path)))),
     )
-    .map_err(|e| anyhow::anyhow!("cannot open the window: {e}"))
+    .map_err(|e| anyhow!("cannot open the window: {e}"))
 }
 
-fn run_headless(mut config: Config) -> Result<()> {
-    let host = engine::host();
-    if config.output.is_none() {
-        config.output = engine::list_devices(&host)?
-            .into_iter()
-            .find(|d| d.output && platform::is_virtual_output(&d.device.name))
-            .map(|d| d.device);
-    }
-    let Some(output) = config.output.clone() else {
-        let help = platform::setup_help();
-        bail!("no virtual microphone found. {} {}", help.text, help.command.unwrap_or_default());
-    };
+fn run_headless(config: Config) -> Result<()> {
+    platform::prepare_mic()?;
+    let host = audio::host();
     let mut engine = Engine::new(config);
-    println!("Mixing {} source(s) into {}", engine.sources.len(), output.name);
-    let mut last = Vec::new();
+    println!("Mixing {} sources into {}", engine.sources.len(), platform::MIC_NAME);
+    let mut reported = Vec::new();
     loop {
         let errors: Vec<String> = engine
-            .output_error()
+            .mic_error()
             .into_iter()
             .chain(engine.monitor_error())
             .chain(engine.sources.iter().filter_map(|s| s.error()))
             .collect();
-        if errors != last {
+        if errors != reported {
             errors.iter().for_each(|e| eprintln!("error: {e}"));
-            last = errors;
+            reported = errors;
         }
         std::thread::sleep(Duration::from_secs(2));
         engine.collect_trash();
-        if !last.is_empty() {
-            engine.reconnect(&engine::list_devices(&host)?);
-        }
+        let devices = audio::list_devices(&host)?;
+        engine.tick(&devices, platform::mic_present(&devices));
     }
+}
+
+fn print_devices() -> Result<()> {
+    let devices = audio::list_devices(&audio::host())?;
+    for d in &devices {
+        let direction = match (d.input, d.output) {
+            (true, true) => "in/out",
+            (true, false) => "in",
+            _ => "out",
+        };
+        println!("{direction:7} {}  ({})", d.device.name, d.device.id);
+    }
+    let state = if platform::mic_present(&devices) { "ready" } else { "not installed" };
+    println!("\nVirtual microphone: {state}");
+    Ok(())
 }

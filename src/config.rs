@@ -20,8 +20,8 @@ pub struct DeviceRef {
 pub struct SourceConfig {
     pub kind: SourceKind,
     pub device: DeviceRef,
-    #[serde(default)]
-    pub gain_db: f32,
+    #[serde(default = "unity")]
+    pub volume: f32,
     #[serde(default)]
     pub mute: bool,
     #[serde(default)]
@@ -30,20 +30,34 @@ pub struct SourceConfig {
     pub mono: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    pub output: Option<DeviceRef>,
+    pub muted: bool,
     pub monitor: Option<DeviceRef>,
-    pub monitor_db: f32,
-    pub master_db: f32,
-    pub master_mute: bool,
+    pub monitor_volume: f32,
     pub sources: Vec<SourceConfig>,
+}
+
+fn unity() -> f32 {
+    1.0
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { muted: false, monitor: None, monitor_volume: unity(), sources: Vec::new() }
+    }
+}
+
+impl SourceConfig {
+    pub fn new(kind: SourceKind, device: DeviceRef) -> Self {
+        Self { kind, device, volume: unity(), mute: false, solo: false, mono: false }
+    }
 }
 
 impl Config {
     pub fn default_path() -> Result<PathBuf> {
-        Ok(dirs::config_dir().context("no config directory")?.join("patchmic/config.json"))
+        Ok(dirs::config_dir().context("no config directory")?.join("not-a-mic/config.json"))
     }
 
     pub fn load(path: &Path) -> Result<Self> {
@@ -72,16 +86,16 @@ mod tests {
 
     #[test]
     fn round_trip_and_errors() {
-        let dir = std::env::temp_dir().join(format!("patchmic-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("not-a-mic-test-{}", std::process::id()));
         let path = dir.join("config.json");
         assert_eq!(Config::load(&path).unwrap(), Config::default());
 
         let config = Config {
-            master_db: -3.0,
+            muted: true,
             sources: vec![SourceConfig {
                 kind: SourceKind::Input,
                 device: DeviceRef { id: "coreaudio:x".into(), name: "Mic".into() },
-                gain_db: 2.0,
+                volume: 1.5,
                 mute: true,
                 solo: false,
                 mono: true,

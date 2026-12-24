@@ -1952,6 +1952,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
 
 [[package]]
+name = "not-a-mic"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cpal",
+ "dirs",
+ "eframe",
+ "egui-phosphor",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "rtrb",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "num-derive"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2411,20 +2428,6 @@ name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
-
-[[package]]
-name = "patchmic"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cpal",
- "dirs",
- "eframe",
- "egui-phosphor",
- "rtrb",
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "percent-encoding"

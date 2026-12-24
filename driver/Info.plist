@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>English</string>
-  <key>CFBundleExecutable</key><string>PatchMic</string>
-  <key>CFBundleIdentifier</key><string>io.github.patchmic.driver</string>
+  <key>CFBundleExecutable</key><string>NotAMic</string>
+  <key>CFBundleIdentifier</key><string>io.github.not-a-mic.driver</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>PatchMic</string>
+  <key>CFBundleName</key><string>Not a Mic</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>

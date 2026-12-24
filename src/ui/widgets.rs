@@ -1,0 +1,104 @@
+use super::theme::{Palette, bold, icons};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, Ui, WidgetInfo,
+    WidgetType, pos2, vec2,
+};
+
+pub const MAX_VOLUME: f32 = 2.0;
+const SILENCE_DB: f32 = -60.0;
+
+pub fn to_db(gain: f32) -> f32 {
+    (20.0 * gain.max(1e-6).log10()).clamp(SILENCE_DB, 0.0)
+}
+
+pub fn card(ui: &mut Ui, p: Palette, content: impl FnOnce(&mut Ui)) {
+    egui::Frame::new().fill(p.card).corner_radius(14).inner_margin(14).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        content(ui)
+    });
+}
+
+pub fn round_button(ui: &mut Ui, icon: &str, size: f32, fill: Color32, ink: Color32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    let fill = if response.hovered() { fill.gamma_multiply(0.85) } else { fill };
+    ui.painter().circle_filled(rect.center(), size / 2.0, fill);
+    if response.has_focus() {
+        ui.painter().circle_stroke(rect.center(), size / 2.0 + 2.0, (1.5, ink));
+    }
+    let font = icons(size * 0.48);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, font, ink);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.16))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| ui.label(egui::RichText::new(text).font(bold(12.0)).color(color)));
+}
+
+pub fn meter(ui: &mut Ui, p: Palette, db: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    paint_level(ui, p, rect, db, color);
+}
+
+fn paint_level(ui: &Ui, p: Palette, rect: Rect, db: f32, color: Color32) {
+    let radius = CornerRadius::same(3);
+    ui.painter().rect_filled(rect, radius, p.control);
+    let share = (db - SILENCE_DB) / -SILENCE_DB;
+    if share > 0.02 {
+        let filled = Rect::from_min_size(rect.min, vec2(rect.width() * share, rect.height()));
+        ui.painter().rect_filled(filled, radius, color);
+    }
+}
+
+pub fn volume(
+    ui: &mut Ui,
+    p: Palette,
+    label: &str,
+    value: &mut f32,
+    level_db: f32,
+    color: Color32,
+    width: f32,
+) -> Response {
+    const KNOB: f32 = 8.0;
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click_and_drag());
+    let track = Rect::from_center_size(rect.center(), vec2(width, 6.0));
+    let span = (track.left() + KNOB)..=(track.right() - KNOB);
+
+    let before = *value;
+    if response.double_clicked() {
+        *value = 1.0;
+    } else if let Some(pointer) = response.interact_pointer_pos().filter(|_| response.dragged()) {
+        *value = egui::remap_clamp(pointer.x, span.clone(), 0.0..=MAX_VOLUME);
+        if (*value - 1.0).abs() < 0.04 {
+            *value = 1.0;
+        }
+    }
+    if response.has_focus() {
+        let step = ui.input(|i| {
+            i.num_presses(egui::Key::ArrowRight) as f32 - i.num_presses(egui::Key::ArrowLeft) as f32
+        });
+        *value = (*value + step * 0.05).clamp(0.0, MAX_VOLUME);
+    }
+    if *value != before {
+        response.mark_changed();
+    }
+
+    paint_level(ui, p, track, level_db, color);
+    let x = egui::remap(*value, 0.0..=MAX_VOLUME, span);
+    let radius = if response.hovered() || response.has_focus() { KNOB + 1.0 } else { KNOB };
+    let center = pos2(x, rect.center().y);
+    ui.painter().circle(center, radius, p.text, (2.0, p.card));
+
+    let shown = *value as f64 * 100.0;
+    response.widget_info(|| WidgetInfo {
+        label: Some(label.to_owned()),
+        value: Some(shown),
+        ..WidgetInfo::new(WidgetType::Slider)
+    });
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text("Drag to change the volume, double-click for 100%")
+}

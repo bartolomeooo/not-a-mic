@@ -1,0 +1,137 @@
+use eframe::egui::{
+    self, Align, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
+    Stroke, TextStyle, Theme, Visuals,
+    text::{LayoutJob, TextFormat},
+    vec2,
+};
+use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub background: Color32,
+    pub card: Color32,
+    pub control: Color32,
+    pub hover: Color32,
+    pub text: Color32,
+    pub weak: Color32,
+    pub accent: Color32,
+    pub danger: Color32,
+    pub on_color: Color32,
+}
+
+const DARK: Palette = Palette {
+    background: Color32::from_rgb(20, 21, 24),
+    card: Color32::from_rgb(30, 31, 36),
+    control: Color32::from_rgb(46, 48, 55),
+    hover: Color32::from_rgb(60, 62, 71),
+    text: Color32::from_rgb(242, 243, 245),
+    weak: Color32::from_rgb(154, 156, 166),
+    accent: Color32::from_rgb(61, 214, 140),
+    danger: Color32::from_rgb(255, 107, 107),
+    on_color: Color32::from_rgb(16, 18, 20),
+};
+
+const LIGHT: Palette = Palette {
+    background: Color32::from_rgb(244, 244, 246),
+    card: Color32::from_rgb(255, 255, 255),
+    control: Color32::from_rgb(231, 232, 236),
+    hover: Color32::from_rgb(218, 220, 226),
+    text: Color32::from_rgb(23, 24, 28),
+    weak: Color32::from_rgb(98, 100, 110),
+    accent: Color32::from_rgb(14, 138, 74),
+    danger: Color32::from_rgb(201, 42, 52),
+    on_color: Color32::WHITE,
+};
+
+pub fn palette(ctx: &Context) -> Palette {
+    if ctx.theme() == Theme::Dark { DARK } else { LIGHT }
+}
+
+pub fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
+}
+
+pub fn icons(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("icons".into()))
+}
+
+pub fn with_icon(icon: &str, text: &str) -> LayoutJob {
+    let format = |font| TextFormat {
+        font_id: font,
+        color: Color32::PLACEHOLDER,
+        valign: Align::Center,
+        ..Default::default()
+    };
+    let mut job = LayoutJob::default();
+    job.append(icon, 0.0, format(icons(16.0)));
+    job.append(text, 8.0, format(FontId::proportional(14.0)));
+    job
+}
+
+pub fn install(ctx: &Context) {
+    let mut fonts = FontDefinitions::default();
+    let mut add = |name: &str, bytes: &'static [u8]| {
+        fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
+    };
+    add("icons", egui_phosphor::Variant::Regular.font_bytes());
+    add("inter", include_bytes!("../../assets/Inter-Regular.ttf"));
+    add("inter-bold", include_bytes!("../../assets/Inter-SemiBold.ttf"));
+    let regular = fonts.families.entry(FontFamily::Proportional).or_default();
+    regular.splice(0..0, ["inter".into()]);
+    let mut headings = regular.clone();
+    headings.insert(0, "inter-bold".into());
+    fonts.families.insert(FontFamily::Name("bold".into()), headings);
+    fonts.families.insert(FontFamily::Name("icons".into()), vec!["icons".into()]);
+    ctx.set_fonts(fonts);
+
+    for (theme, colors, base) in
+        [(Theme::Dark, DARK, Visuals::dark()), (Theme::Light, LIGHT, Visuals::light())]
+    {
+        ctx.set_visuals_of(theme, visuals(colors, base));
+    }
+    ctx.all_styles_mut(|style| {
+        style.text_styles = [
+            (TextStyle::Body, FontId::proportional(14.0)),
+            (TextStyle::Button, FontId::proportional(14.0)),
+            (TextStyle::Small, FontId::proportional(12.0)),
+            (TextStyle::Heading, bold(18.0)),
+            (TextStyle::Monospace, FontId::monospace(13.0)),
+        ]
+        .into();
+        style.spacing.item_spacing = vec2(8.0, 8.0);
+        style.spacing.button_padding = vec2(12.0, 6.0);
+        style.spacing.menu_margin = egui::Margin::same(8);
+        style.spacing.interact_size.y = 30.0;
+        style.interaction.selectable_labels = false;
+    });
+}
+
+fn visuals(p: Palette, mut v: Visuals) -> Visuals {
+    v.panel_fill = p.background;
+    v.window_fill = p.card;
+    v.window_stroke = Stroke::new(1.0, p.control);
+    v.window_corner_radius = CornerRadius::same(12);
+    v.menu_corner_radius = CornerRadius::same(12);
+    v.override_text_color = Some(p.text);
+    v.weak_text_color = Some(p.weak);
+    v.hyperlink_color = p.accent;
+    v.selection.bg_fill = p.accent.gamma_multiply(0.3);
+    v.selection.stroke = Stroke::new(1.0, p.text);
+    let widgets = &mut v.widgets;
+    for (widget, fill) in [
+        (&mut widgets.noninteractive, p.card),
+        (&mut widgets.inactive, p.control),
+        (&mut widgets.hovered, p.hover),
+        (&mut widgets.active, p.hover),
+        (&mut widgets.open, p.hover),
+    ] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = Stroke::NONE;
+        widget.fg_stroke = Stroke::new(1.5, p.text);
+        widget.corner_radius = CornerRadius::same(8);
+        widget.expansion = 0.0;
+    }
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.control);
+    v
+}

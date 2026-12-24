@@ -1,0 +1,428 @@
+mod theme;
+mod widgets;
+
+use crate::audio::{DeviceInfo, host, list_devices};
+use crate::config::{Config, DeviceRef, SourceConfig, SourceKind};
+use crate::dsp::volume_to_gain;
+use crate::engine::Engine;
+use crate::platform;
+use eframe::egui::{
+    self, Align, Button, ComboBox, Context, Layout, Margin, RichText, ScrollArea, Ui, vec2,
+};
+use egui_phosphor::regular as icon;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+use theme::{Palette, bold, icons, palette, with_icon};
+use widgets::{badge, card, meter, round_button, to_db, volume};
+
+const SCAN_INTERVAL: Duration = Duration::from_secs(2);
+
+struct Scan {
+    devices: Vec<DeviceInfo>,
+    mic_present: bool,
+}
+
+pub struct App {
+    engine: Engine,
+    path: PathBuf,
+    saved: Config,
+    last_save: Instant,
+    scans: Receiver<Scan>,
+    scan: Option<Scan>,
+    install: Option<Receiver<anyhow::Result<()>>>,
+    levels: HashMap<Option<u64>, f32>,
+    message: Option<String>,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext, config: Config, path: PathBuf) -> Self {
+        theme::install(&cc.egui_ctx);
+        Self {
+            saved: config.clone(),
+            engine: Engine::new(config),
+            path,
+            last_save: Instant::now(),
+            scans: start_scanning(),
+            scan: None,
+            install: None,
+            levels: HashMap::new(),
+            message: None,
+        }
+    }
+
+    fn report(&mut self, result: anyhow::Result<()>) {
+        self.message = result.err().map(|e| format!("{e:#}"));
+    }
+
+    fn poll(&mut self) {
+        self.engine.collect_trash();
+        if let Some(scan) = self.scans.try_iter().last() {
+            self.engine.tick(&scan.devices, scan.mic_present);
+            self.scan = Some(scan);
+        }
+        if let Some(result) = self.install.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.install = None;
+            self.report(result);
+        }
+        if self.last_save.elapsed() > Duration::from_secs(1) {
+            self.save_if_changed();
+        }
+    }
+
+    fn save_if_changed(&mut self) {
+        self.last_save = Instant::now();
+        let config = self.engine.config();
+        if config != self.saved {
+            if let Err(e) = config.save(&self.path) {
+                self.message = Some(format!("Cannot save settings: {e:#}"));
+            }
+            self.saved = config;
+        }
+    }
+
+    fn level(&mut self, key: Option<u64>, peak: f32, dt: f32) -> f32 {
+        let shown = self.levels.entry(key).or_insert(-60.0);
+        *shown = to_db(peak).max(*shown - 30.0 * dt);
+        *shown
+    }
+
+    fn mic_card(&mut self, ui: &mut Ui, p: Palette, dt: f32) {
+        let live = self.engine.is_live();
+        let missing = !live && self.scan.as_ref().is_some_and(|s| !s.mic_present);
+        if missing {
+            self.setup_card(ui, p);
+            return;
+        }
+        let muted = self.engine.muted();
+        let peak = self.engine.master.meter.take();
+        let db = self.level(None, if live { peak } else { 0.0 }, dt);
+        card(ui, p, |ui| {
+            ui.horizontal(|ui| {
+                let (symbol, fill) = match (live, muted) {
+                    (_, true) => (icon::MICROPHONE_SLASH, p.danger),
+                    (true, _) => (icon::MICROPHONE, p.accent),
+                    _ => (icon::MICROPHONE, p.weak),
+                };
+                let hint = if muted { "Unmute" } else { "Mute everything" };
+                if round_button(ui, symbol, 56.0, fill, p.on_color).on_hover_text(hint).clicked() {
+                    self.engine.set_muted(!muted);
+                }
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.add_space(5.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(platform::MIC_NAME).font(bold(18.0)));
+                        match (live, muted) {
+                            (true, false) => badge(ui, "Live", p.accent),
+                            (true, true) => badge(ui, "Muted", p.danger),
+                            _ => badge(ui, "Starting", p.weak),
+                        }
+                    });
+                    ui.label(RichText::new("Choose it as the microphone in any app").color(p.weak));
+                });
+            });
+            ui.add_space(4.0);
+            meter(ui, p, db, if muted { p.weak } else { p.accent });
+            if let Some(e) = self.engine.mic_error() {
+                ui.colored_label(p.danger, e);
+            }
+        });
+    }
+
+    fn setup_card(&mut self, ui: &mut Ui, p: Palette) {
+        let setup = platform::SETUP;
+        card(ui, p, |ui| {
+            ui.label(RichText::new("One step left").font(bold(18.0)));
+            ui.label(RichText::new(setup.text).color(p.weak));
+            if let Some(text) = setup.button {
+                let busy = self.install.is_some();
+                let label = RichText::new(text).font(bold(14.0)).color(p.on_color);
+                let button = Button::new(label).fill(p.accent).min_size(vec2(0.0, 36.0));
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!busy, button).clicked() {
+                        let (tx, rx) = channel();
+                        std::thread::spawn(move || tx.send(platform::install_mic()));
+                        self.install = Some(rx);
+                    }
+                    if busy {
+                        ui.spinner();
+                    }
+                });
+            }
+            if let Some(link) = setup.link {
+                ui.hyperlink(link);
+            }
+        });
+    }
+
+    fn sources(&mut self, ui: &mut Ui, p: Palette, dt: f32) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Sources").font(bold(15.0)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.add_menu(ui, p));
+        });
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if self.engine.sources.is_empty() {
+                card(ui, p, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(20.0);
+                        ui.label(RichText::new("Nothing in the mix yet").font(bold(15.0)));
+                        ui.label(
+                            RichText::new("Add your microphone or the sound of your computer.")
+                                .color(p.weak),
+                        );
+                        ui.add_space(20.0);
+                    });
+                });
+            }
+            let any_solo = self.engine.sources.iter().any(|s| s.config.solo);
+            let mut remove = None;
+            for i in 0..self.engine.sources.len() {
+                let id = self.engine.sources[i].id();
+                if self.source_card(ui, p, i, any_solo, dt) {
+                    remove = Some(id);
+                }
+            }
+            if let Some(id) = remove {
+                self.engine.remove_source(id);
+                self.levels.remove(&Some(id));
+            }
+        });
+    }
+
+    fn source_card(&mut self, ui: &mut Ui, p: Palette, i: usize, any_solo: bool, dt: f32) -> bool {
+        let source = &self.engine.sources[i];
+        let id = source.id();
+        let peak = source.params.meter.take() * volume_to_gain(source.config.volume);
+        let db = self.level(Some(id), peak, dt);
+        let source = &mut self.engine.sources[i];
+        let error = source.error();
+        let before = source.config.clone();
+        let c = &mut source.config;
+        let heard = !c.mute && (!any_solo || c.solo);
+        let mut remove = false;
+        ui.push_id(id, |ui| {
+            card(ui, p, |ui| {
+                ui.horizontal(|ui| {
+                    let symbol = match (c.mute, c.kind) {
+                        (true, SourceKind::Input) => icon::MICROPHONE_SLASH,
+                        (true, _) => icon::SPEAKER_SLASH,
+                        (_, SourceKind::Input) => icon::MICROPHONE,
+                        (_, SourceKind::SystemAudio) => icon::SPEAKER_HIGH,
+                        (_, SourceKind::TestTone) => icon::WAVE_SINE,
+                    };
+                    let (fill, ink) = if c.mute {
+                        (p.danger.gamma_multiply(0.16), p.danger)
+                    } else {
+                        (p.control, p.text)
+                    };
+                    let hint = if c.mute { "Unmute" } else { "Mute" };
+                    if round_button(ui, symbol, 40.0, fill, ink).on_hover_text(hint).clicked() {
+                        c.mute = !c.mute;
+                    }
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.set_height(24.0);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                remove = source_menu(ui, c);
+                                ui.label(
+                                    RichText::new(format!("{:.0}%", c.volume * 100.0))
+                                        .color(p.weak),
+                                );
+                                if c.solo {
+                                    badge(ui, "Solo", p.accent);
+                                }
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    let name = RichText::new(&c.device.name).font(bold(14.0));
+                                    ui.add(egui::Label::new(name).truncate());
+                                });
+                            });
+                        });
+                        if let Some(e) = &error {
+                            ui.label(RichText::new(e).color(p.danger));
+                        } else {
+                            let color = if heard { p.accent } else { p.weak };
+                            let width = ui.available_width();
+                            volume(ui, p, &c.device.name, &mut c.volume, db, color, width);
+                        }
+                    });
+                });
+            });
+        });
+        if source.config != before {
+            source.apply();
+        }
+        remove
+    }
+
+    fn add_menu(&mut self, ui: &mut Ui, p: Palette) {
+        let mut add = None;
+        let label = with_icon(icon::PLUS, "Add source");
+        ui.menu_button(label, |ui| {
+            ui.set_min_width(260.0);
+            let devices = self.scan.as_ref().map_or(&[][..], |s| &s.devices);
+            let sources = &self.engine.sources;
+            let mut section =
+                |ui: &mut Ui, title: &str, symbol: &str, kind, items: Vec<DeviceRef>| {
+                    let items: Vec<_> = items
+                        .into_iter()
+                        .filter(|d| {
+                            !sources
+                                .iter()
+                                .any(|s| s.config.kind == kind && s.config.device.id == d.id)
+                        })
+                        .collect();
+                    if items.is_empty() {
+                        return;
+                    }
+                    ui.label(RichText::new(title).small().color(p.weak));
+                    for device in items {
+                        let text = with_icon(symbol, &device.name);
+                        if ui.add(Button::new(text).frame_when_inactive(false)).clicked() {
+                            add = Some((kind, device));
+                            ui.close();
+                        }
+                    }
+                    ui.add_space(6.0);
+                };
+            let pick = |wanted: fn(&DeviceInfo) -> bool| -> Vec<DeviceRef> {
+                devices
+                    .iter()
+                    .filter(|d| wanted(d) && !platform::is_own_device(&d.device.name))
+                    .map(|d| d.device.clone())
+                    .collect()
+            };
+            section(ui, "Microphones", icon::MICROPHONE, SourceKind::Input, pick(|d| d.input));
+            section(
+                ui,
+                "Sound of this computer",
+                icon::SPEAKER_HIGH,
+                SourceKind::SystemAudio,
+                pick(can_capture),
+            );
+            let tone = DeviceRef { id: "tone".into(), name: "Test tone".into() };
+            section(ui, "Try it out", icon::WAVE_SINE, SourceKind::TestTone, vec![tone]);
+        });
+        if let Some((kind, device)) = add {
+            let result = self.engine.add_source(SourceConfig::new(kind, device));
+            self.report(result);
+        }
+    }
+
+    fn listen_bar(&mut self, ui: &mut Ui, p: Palette) {
+        let mut choice = None;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(icon::HEADPHONES).font(icons(20.0)));
+            ui.label("Listen");
+            let selected = self.engine.monitor_device().cloned();
+            let name = selected.as_ref().map_or("Off", |d| &d.name);
+            let combo =
+                ComboBox::from_id_salt("listen").selected_text(name).width(170.0).truncate();
+            let response = combo.show_ui(ui, |ui| {
+                if ui.selectable_label(selected.is_none(), "Off").clicked() {
+                    choice = Some(None);
+                }
+                for d in self.scan.iter().flat_map(|s| &s.devices).filter(|d| d.output) {
+                    if platform::is_own_device(&d.device.name) {
+                        continue;
+                    }
+                    let current = selected.as_ref().is_some_and(|s| s.id == d.device.id);
+                    if ui.selectable_label(current, &d.device.name).clicked() {
+                        choice = Some(Some(d.device.clone()));
+                    }
+                }
+            });
+            response.response.on_hover_text("Hear the mix yourself. Use headphones.");
+            if selected.is_some() {
+                let width = ui.available_width();
+                let value = &mut self.engine.monitor_volume;
+                if volume(ui, p, "Listening volume", value, -60.0, p.accent, width).changed() {
+                    self.engine.apply_master();
+                }
+            }
+        });
+        if let Some(e) = self.engine.monitor_error() {
+            ui.colored_label(p.danger, e);
+        }
+        if let Some(device) = choice {
+            let result = self.engine.set_monitor(device);
+            self.report(result);
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.poll();
+        let p = palette(ctx);
+        let dt = ctx.input(|i| i.stable_dt).min(0.2);
+
+        egui::TopBottomPanel::bottom("listen")
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.card).inner_margin(Margin::symmetric(18, 12)))
+            .show(ctx, |ui| self.listen_bar(ui, p));
+        let frame = egui::Frame::new().fill(p.background).inner_margin(Margin::same(16));
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            self.mic_card(ui, p, dt);
+            if let Some(message) = self.message.clone() {
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new(icon::X).font(icons(14.0)))
+                        .on_hover_text("Dismiss")
+                        .clicked()
+                    {
+                        self.message = None;
+                    }
+                    ui.add(egui::Label::new(RichText::new(message).color(p.danger)).wrap());
+                });
+            }
+            ui.add_space(8.0);
+            self.sources(ui, p, dt);
+        });
+        ctx.request_repaint_after(Duration::from_millis(33));
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.save_if_changed();
+    }
+}
+
+fn source_menu(ui: &mut Ui, c: &mut SourceConfig) -> bool {
+    let mut remove = false;
+    ui.menu_button(RichText::new(icon::DOTS_THREE).font(icons(18.0)), |ui| {
+        ui.checkbox(&mut c.solo, "Solo").on_hover_text("Send only soloed sources");
+        ui.checkbox(&mut c.mono, "Mono").on_hover_text("Play both channels in the middle");
+        ui.separator();
+        if ui.button(with_icon(icon::TRASH, "Remove")).clicked() {
+            remove = true;
+            ui.close();
+        }
+    });
+    remove
+}
+
+fn can_capture(d: &DeviceInfo) -> bool {
+    let unsupported = cfg!(target_os = "linux") || (cfg!(target_os = "macos") && d.input);
+    d.output && !unsupported
+}
+
+fn start_scanning() -> Receiver<Scan> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let host = host();
+        loop {
+            if let Ok(mut devices) = list_devices(&host) {
+                if !platform::mic_present(&devices) && platform::prepare_mic().is_ok() {
+                    devices = list_devices(&host).unwrap_or(devices);
+                }
+                let mic_present = platform::mic_present(&devices);
+                if tx.send(Scan { devices, mic_present }).is_err() {
+                    return;
+                }
+            }
+            std::thread::sleep(SCAN_INTERVAL);
+        }
+    });
+    rx
+}
