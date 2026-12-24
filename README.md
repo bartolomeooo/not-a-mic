@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" width="112" alt="Not a Mic logo: a ghost with a sound wave for a mouth">
+
 # Not a Mic
 
 A virtual microphone that carries whatever you put into it. Mix your real

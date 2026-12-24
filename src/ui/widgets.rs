@@ -55,7 +55,7 @@ pub fn picture_button(ui: &mut Ui, p: Palette, picture: &TextureHandle, off: boo
 }
 
 pub fn toggle(ui: &mut Ui, p: Palette, text: &str, on: &mut bool) -> Response {
-    let (fill, ink) = if *on { (p.accent, p.on_color) } else { (p.control, p.weak) };
+    let (fill, ink) = if *on { (p.accent, p.on_accent) } else { (p.control, p.weak) };
     let label = egui::RichText::new(text).font(bold(12.0)).color(ink);
     ui.spacing_mut().button_padding = vec2(9.0, 4.0);
     let button = Button::new(label).fill(fill).min_size(vec2(0.0, 24.0));

@@ -116,13 +116,13 @@ impl App {
         self.master_level.update(if live { peak } else { 0.0 }, dt);
         card(ui, p, |ui| {
             ui.horizontal(|ui| {
-                let (symbol, fill) = match (live, muted) {
-                    (_, true) => (icon::MICROPHONE_SLASH, p.danger),
-                    (true, _) => (icon::MICROPHONE, p.accent),
-                    _ => (icon::MICROPHONE, p.weak),
+                let (symbol, fill, ink) = match (live, muted) {
+                    (_, true) => (icon::MICROPHONE_SLASH, p.danger, p.on_color),
+                    (true, _) => (icon::MICROPHONE, p.accent, p.on_accent),
+                    _ => (icon::MICROPHONE, p.weak, p.on_color),
                 };
                 let hint = if muted { "Unmute" } else { "Mute everything" };
-                if round_button(ui, symbol, 56.0, fill, p.on_color).on_hover_text(hint).clicked() {
+                if round_button(ui, symbol, 56.0, fill, ink).on_hover_text(hint).clicked() {
                     self.engine.set_muted(!muted);
                 }
                 ui.add_space(6.0);
@@ -131,7 +131,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(platform::MIC_NAME).font(bold(18.0)));
                         match (live, muted) {
-                            (true, false) => badge(ui, "Live", p.accent),
+                            (true, false) => badge(ui, "Live", p.accent_text),
                             (true, true) => badge(ui, "Muted", p.danger),
                             _ => badge(ui, "Starting", p.weak),
                         }
@@ -140,7 +140,7 @@ impl App {
                 });
             });
             ui.add_space(4.0);
-            let color = if muted { p.weak } else { p.accent };
+            let color = if muted { p.weak } else { p.accent_text };
             self.wave.show(ui, p, &self.engine.master.waveform, color, dt);
             ui.horizontal(|ui| {
                 let width = ui.available_width() - READING_WIDTH - 8.0;
@@ -161,7 +161,7 @@ impl App {
             ui.label(RichText::new(setup.text).color(p.weak));
             if let Some(text) = setup.button {
                 let busy = self.install.is_some();
-                let label = RichText::new(text).font(bold(14.0)).color(p.on_color);
+                let label = RichText::new(text).font(bold(14.0)).color(p.on_accent);
                 let button = Button::new(label).fill(p.accent).min_size(vec2(0.0, 36.0));
                 ui.horizontal(|ui| {
                     if ui.add_enabled(!busy, button).clicked() {

@@ -47,10 +47,19 @@ fn main() -> Result<()> {
     if headless { run_headless(config) } else { run_window(config, path) }
 }
 
+fn window_icon() -> eframe::egui::IconData {
+    if cfg!(target_os = "macos") {
+        return Default::default();
+    }
+    let png = include_bytes!("../assets/window-icon.png");
+    eframe::icon_data::from_png_bytes(png).unwrap_or_default()
+}
+
 fn run_window(config: Config, path: PathBuf) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Not a Mic")
+            .with_icon(window_icon())
             .with_inner_size([460.0, 680.0])
             .with_min_inner_size([400.0, 420.0]),
         ..Default::default()

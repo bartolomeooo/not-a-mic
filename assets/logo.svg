@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>Not a Mic</title>
+<rect width="512" height="512" rx="116" fill="#F2B544"/>
+<g transform="rotate(-5 256 256)"><path d="M118 402V218A138 138 0 0 1 394 218V402C394 440 352 446 336 414C326 394 312 394 302 414C284 450 228 450 210 414C200 394 186 394 176 414C160 446 118 440 118 402Z" fill="#FBF6EC"/>
+<ellipse cx="206" cy="200" rx="20" ry="28" fill="#201F1D"/><ellipse cx="306" cy="200" rx="20" ry="28" fill="#201F1D"/>
+<path d="M188 293V303M222 278V318M256 260V336M290 280V316M324 292V304" stroke="#201F1D" stroke-width="20" stroke-linecap="round"/></g>
+</svg>
