@@ -70,3 +70,13 @@ On macOS, `platform/macos/apps.rs` asks the system for a process tap and wraps i
 a private aggregate device. Browsers and similar apps play sound from helper
 processes, so all processes inside the same `.app` count as one app. When that set
 changes, `Engine::tick` opens the tap again.
+
+## Saved state
+
+The app saves within seconds of a change, so it survives a crash too. Both files
+are in the user's config folder, under `not-a-mic`:
+
+- `config.json`: sources with their volume, mute, Solo and Mono, the main mute
+  and the listening device. A file that cannot be read is kept as
+  `config.json.broken`, and the app starts with defaults.
+- `window.ron`: the position and size of the window.

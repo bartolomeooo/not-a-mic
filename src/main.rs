@@ -43,8 +43,7 @@ fn main() -> Result<()> {
         }
     }
     let path: PathBuf = path.map_or_else(Config::default_path, Ok)?;
-    let config = Config::load(&path)?;
-    if headless { run_headless(config) } else { run_window(config, path) }
+    if headless { run_headless(Config::load(&path)?) } else { run_window(path) }
 }
 
 fn window_icon() -> eframe::egui::IconData {
@@ -55,19 +54,21 @@ fn window_icon() -> eframe::egui::IconData {
     eframe::icon_data::from_png_bytes(png).unwrap_or_default()
 }
 
-fn run_window(config: Config, path: PathBuf) -> Result<()> {
+fn run_window(path: PathBuf) -> Result<()> {
+    let (config, warning) = Config::load_or_reset(&path);
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Not a Mic")
             .with_icon(window_icon())
             .with_inner_size([460.0, 680.0])
             .with_min_inner_size([400.0, 420.0]),
+        persistence_path: Some(path.with_file_name("window.ron")),
         ..Default::default()
     };
     eframe::run_native(
         "not-a-mic",
         options,
-        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, config, path)))),
+        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, config, path, warning)))),
     )
     .map_err(|e| anyhow!("cannot open the window: {e}"))
 }

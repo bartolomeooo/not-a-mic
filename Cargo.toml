@@ -10,7 +10,7 @@ description = "Mix any audio inputs into one virtual microphone"
 anyhow = "1.0.105"
 cpal = "0.18.2"
 dirs = "7.0.0"
-eframe = "0.32.3"
+eframe = { version = "0.32.3", features = ["persistence"] }
 egui-phosphor = "0.10"
 rtrb = "0.4.1"
 serde = { version = "1.0.230", features = ["derive"] }

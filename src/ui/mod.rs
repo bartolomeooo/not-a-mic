@@ -55,7 +55,12 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext, config: Config, path: PathBuf) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext,
+        config: Config,
+        path: PathBuf,
+        message: Option<String>,
+    ) -> Self {
         theme::install(&cc.egui_ctx);
         Self {
             saved: config.clone(),
@@ -71,7 +76,7 @@ impl App {
             icons: HashMap::new(),
             ghost: picture(&cc.egui_ctx, "ghost", GHOST),
             ghost_muted: picture(&cc.egui_ctx, "ghost-muted", GHOST_MUTED),
-            message: None,
+            message,
         }
     }
 
@@ -444,6 +449,18 @@ impl eframe::App for App {
         });
         let focused = ctx.input(|i| i.focused);
         ctx.request_repaint_after(if focused { FRAME } else { BACKGROUND_FRAME });
+    }
+
+    fn save(&mut self, _: &mut dyn eframe::Storage) {
+        self.save_if_changed();
+    }
+
+    fn auto_save_interval(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {

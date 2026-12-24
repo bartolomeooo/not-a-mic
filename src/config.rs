@@ -70,6 +70,19 @@ impl Config {
         }
     }
 
+    pub fn load_or_reset(path: &Path) -> (Self, Option<String>) {
+        let error = match Self::load(path) {
+            Ok(config) => return (config, None),
+            Err(e) => e,
+        };
+        let backup = path.with_extension("json.broken");
+        let kept = match std::fs::rename(path, &backup) {
+            Ok(()) => format!("The old file is now {}.", backup.display()),
+            Err(e) => format!("The old file could not be kept: {e}."),
+        };
+        (Self::default(), Some(format!("Settings were reset: {error:#}. {kept}")))
+    }
+
     pub fn save(&self, path: &Path) -> Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -108,6 +121,11 @@ mod tests {
 
         std::fs::write(&path, "{broken").unwrap();
         assert!(Config::load(&path).is_err());
+        let (config, warning) = Config::load_or_reset(&path);
+        assert_eq!(config, Config::default());
+        assert!(warning.is_some());
+        assert_eq!(std::fs::read_to_string(dir.join("config.json.broken")).unwrap(), "{broken");
+        assert_eq!(Config::load_or_reset(&path), (Config::default(), None));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
