@@ -31,18 +31,12 @@ pub fn round_button(ui: &mut Ui, icon: &str, size: f32, fill: Color32, ink: Colo
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-pub fn logo_button(ui: &mut Ui, logo: &TextureHandle, fill: Color32, label: &str) -> Response {
+pub fn logo(ui: &mut Ui, logo: &TextureHandle, fill: Color32) {
     const SIZE: f32 = 56.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(SIZE, SIZE), Sense::click());
-    let fill = if response.hovered() { fill.gamma_multiply(0.85) } else { fill };
+    let (rect, _) = ui.allocate_exact_size(vec2(SIZE, SIZE), Sense::hover());
     ui.painter().circle_filled(rect.center(), SIZE / 2.0, fill);
-    if response.has_focus() {
-        ui.painter().circle_stroke(rect.center(), SIZE / 2.0 + 2.0, (1.5, fill));
-    }
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     ui.painter().image(logo.id(), rect.shrink(8.0), whole, Color32::WHITE);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
-    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 pub fn picture_button(ui: &mut Ui, p: Palette, picture: &TextureHandle, off: bool) -> Response {
@@ -58,7 +52,7 @@ pub fn picture_button(ui: &mut Ui, p: Palette, picture: &TextureHandle, off: boo
     ui.painter().image(picture.id(), rect, whole, tint);
     if off {
         let center = rect.right_bottom() - vec2(9.0, 9.0);
-        ui.painter().circle(center, 10.0, p.danger, (2.0, p.card));
+        ui.painter().circle(center, 10.0, p.danger, (2.0, p.background));
         let icon = egui_phosphor::regular::SPEAKER_SLASH;
         ui.painter().text(center, Align2::CENTER_CENTER, icon, icons(12.0), p.on_color);
     }

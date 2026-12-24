@@ -17,8 +17,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use theme::{Palette, bold, icons, palette, with_icon};
 use widgets::{
-    Level, SILENCE_DB, WaveView, badge, card, logo_button, meter, picture_button, reading,
-    round_button, toggle, volume,
+    Level, SILENCE_DB, WaveView, badge, card, logo, meter, picture_button, reading, round_button,
+    toggle, volume,
 };
 
 const READING_WIDTH: f32 = 44.0;
@@ -122,7 +122,7 @@ impl App {
         }
     }
 
-    fn mic_card(&mut self, ui: &mut Ui, p: Palette, dt: f32) {
+    fn output(&mut self, ui: &mut Ui, p: Palette, dt: f32) {
         let live = self.engine.is_live();
         let missing = !live && self.scan.as_ref().is_some_and(|s| !s.mic_present);
         if missing {
@@ -132,6 +132,25 @@ impl App {
         let muted = self.engine.muted();
         let peak = self.engine.master.meter.take();
         self.master_level.update(if live { peak } else { 0.0 }, dt);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Output").font(bold(15.0)));
+            match (live, muted) {
+                (true, false) => badge(ui, "Live", p.accent_text),
+                (true, true) => badge(ui, "Muted", p.danger),
+                _ => badge(ui, "Starting", p.weak),
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let button = if muted {
+                    let label = with_icon(icon::MICROPHONE, "Unmute");
+                    Button::new(label).fill(p.danger.gamma_multiply(0.3))
+                } else {
+                    Button::new(with_icon(icon::MICROPHONE_SLASH, "Mute"))
+                };
+                if ui.add(button).clicked() {
+                    self.engine.set_muted(!muted);
+                }
+            });
+        });
         card(ui, p, |ui| {
             ui.horizontal(|ui| {
                 let (ghost, fill) = match (live, muted) {
@@ -139,22 +158,14 @@ impl App {
                     (true, _) => (&self.ghost, p.accent),
                     _ => (&self.ghost, p.weak),
                 };
-                let hint = if muted { "Unmute" } else { "Mute everything" };
-                if logo_button(ui, ghost, fill, hint).on_hover_text(hint).clicked() {
-                    self.engine.set_muted(!muted);
-                }
-                ui.add_space(6.0);
+                logo(ui, ghost, fill);
+                ui.add_space(4.0);
                 ui.vertical(|ui| {
-                    ui.add_space(5.0);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(platform::MIC_NAME).font(bold(18.0)));
-                        match (live, muted) {
-                            (true, false) => badge(ui, "Live", p.accent_text),
-                            (true, true) => badge(ui, "Muted", p.danger),
-                            _ => badge(ui, "Starting", p.weak),
-                        }
-                    });
-                    ui.label(RichText::new("Choose it as the microphone in any app").color(p.weak));
+                    ui.add_space(4.0);
+                    let title = format!("Select \u{201C}{}\u{201D} as input", platform::MIC_NAME);
+                    ui.label(RichText::new(title).font(bold(18.0)));
+                    let hint = "in Zoom, Discord, OBS or any other app";
+                    ui.label(RichText::new(hint).color(p.weak));
                 });
             });
             ui.add_space(4.0);
@@ -205,23 +216,21 @@ impl App {
         });
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if self.engine.sources.is_empty() {
-                card(ui, p, |ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(20.0);
-                        ui.label(RichText::new("Nothing in the mix yet").font(bold(15.0)));
-                        ui.label(
-                            RichText::new("Add your microphone or an app, such as Spotify.")
-                                .color(p.weak),
-                        );
-                        ui.add_space(20.0);
-                    });
+                ui.vertical_centered(|ui| {
+                    ui.add_space(40.0);
+                    ui.label(RichText::new("Nothing in the mix yet").font(bold(15.0)));
+                    let hint = "Add your microphone or an app, such as Spotify.";
+                    ui.label(RichText::new(hint).color(p.weak));
                 });
             }
             let any_solo = self.engine.sources.iter().any(|s| s.config.solo);
             let mut remove = None;
             for i in 0..self.engine.sources.len() {
                 let id = self.engine.sources[i].id();
-                if self.source_card(ui, p, i, any_solo, dt) {
+                if i > 0 {
+                    ui.separator();
+                }
+                if self.source_row(ui, p, i, any_solo, dt) {
                     remove = Some(id);
                 }
             }
@@ -232,7 +241,7 @@ impl App {
         });
     }
 
-    fn source_card(&mut self, ui: &mut Ui, p: Palette, i: usize, any_solo: bool, dt: f32) -> bool {
+    fn source_row(&mut self, ui: &mut Ui, p: Palette, i: usize, any_solo: bool, dt: f32) -> bool {
         let source = &self.engine.sources[i];
         let id = source.id();
         let peak = source.params.meter.take() * volume_to_gain(source.config.volume);
@@ -248,7 +257,7 @@ impl App {
         let heard = !c.mute && (!any_solo || c.solo);
         let mut remove = false;
         ui.push_id(id, |ui| {
-            card(ui, p, |ui| {
+            egui::Frame::new().inner_margin(Margin::symmetric(0, 6)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let symbol = match (c.mute, c.kind) {
                         (true, SourceKind::Input) => icon::MICROPHONE_SLASH,
@@ -426,12 +435,11 @@ impl eframe::App for App {
         let dt = ctx.input(|i| i.stable_dt).min(0.2);
 
         egui::TopBottomPanel::bottom("listen")
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(p.card).inner_margin(Margin::symmetric(18, 12)))
+            .frame(egui::Frame::new().fill(p.background).inner_margin(Margin::symmetric(16, 12)))
             .show(ctx, |ui| self.listen_bar(ui, p));
         let frame = egui::Frame::new().fill(p.background).inner_margin(Margin::same(16));
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            self.mic_card(ui, p, dt);
+            self.output(ui, p, dt);
             if let Some(message) = self.message.clone() {
                 ui.horizontal(|ui| {
                     if ui
