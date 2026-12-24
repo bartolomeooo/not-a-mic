@@ -8,16 +8,46 @@ mod system;
 #[path = "windows.rs"]
 mod system;
 
-#[cfg(not(target_os = "macos"))]
-mod no_apps;
+pub use system::System;
 
-pub use system::{
-    MIC_NAME, SETUP, app_icon, install_mic, is_own_device, list_apps, mic_present, open_mic,
-    prepare_mic, record_app, uninstall_mic,
-};
+use crate::audio::{AppInfo, DeviceInfo, Icon, OpenStream, Render};
+use crate::dsp::Frame;
+use anyhow::{Result, bail};
+use rtrb::Consumer;
+use std::path::Path;
 
 pub struct Setup {
     pub text: &'static str,
     pub button: Option<&'static str>,
     pub link: Option<&'static str>,
+}
+
+pub trait Platform {
+    const MIC_NAME: &'static str;
+    const SETUP: Setup;
+
+    fn is_own_device(name: &str) -> bool;
+    fn mic_present(devices: &[DeviceInfo]) -> bool;
+    fn install_mic() -> Result<()>;
+    fn uninstall_mic() -> Result<()>;
+    fn open_mic(host: &cpal::Host, make_render: impl FnOnce(u32) -> Render) -> Result<OpenStream>;
+
+    fn prepare_mic() -> Result<()> {
+        Ok(())
+    }
+
+    fn list_apps() -> Vec<AppInfo> {
+        Vec::new()
+    }
+
+    fn app_icon(_bundle: &Path, _size: usize) -> Option<Icon> {
+        None
+    }
+
+    fn record_app(
+        app: &AppInfo,
+        _on_peak: impl Fn(f32) + Send + 'static,
+    ) -> Result<(OpenStream, Consumer<Frame>)> {
+        bail!("recording {} is not supported on this system yet", app.device.name)
+    }
 }

@@ -1,26 +1,34 @@
 use crate::audio::{self, OpenStream, Snapshot};
-use crate::config::{Config, DeviceRef, SourceConfig, SourceKind};
+use crate::config::{Config, DeviceRef, SourceConfig, SourceKind, Volume};
 use crate::dsp::{
-    Channel, ChannelParams, Command, Input, MAX_CHANNELS, MasterParams, Mixer, Reader, Trash,
-    volume_to_gain,
+    Channel, ChannelId, ChannelParams, Command, Input, MAX_CHANNELS, MasterParams, Mixer, Reader,
+    Trash, Waveform,
 };
-use crate::platform;
+use crate::platform::{Platform, System};
 use anyhow::{Context, Result, ensure};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
 pub struct Source {
-    id: u64,
-    pub config: SourceConfig,
-    pub params: Arc<ChannelParams>,
+    id: ChannelId,
+    config: SourceConfig,
+    params: Arc<ChannelParams>,
     stream: Option<OpenStream>,
     open_error: Option<String>,
     processes: Vec<u32>,
 }
 
 impl Source {
-    pub fn id(&self) -> u64 {
+    pub fn config(&self) -> &SourceConfig {
+        &self.config
+    }
+
+    pub fn take_peak(&self) -> f32 {
+        self.params.meter.take() * self.config.volume.gain()
+    }
+
+    pub fn id(&self) -> ChannelId {
         self.id
     }
 
@@ -28,8 +36,8 @@ impl Source {
         self.open_error.clone().or_else(|| self.stream.as_ref()?.error())
     }
 
-    pub fn apply(&self) {
-        self.params.gain.set(volume_to_gain(self.config.volume));
+    fn apply(&self) {
+        self.params.gain.set(self.config.volume.gain());
         self.params.mute.store(self.config.mute, Relaxed);
         self.params.solo.store(self.config.solo, Relaxed);
         self.params.mono.store(self.config.mono, Relaxed);
@@ -45,10 +53,10 @@ struct Mic {
 pub struct Engine {
     host: cpal::Host,
     next_id: u64,
-    pub sources: Vec<Source>,
-    pub master: Arc<MasterParams>,
+    sources: Vec<Source>,
+    master: Arc<MasterParams>,
     muted: bool,
-    pub monitor_volume: f32,
+    monitor_volume: Volume,
     mic: Option<Mic>,
     mic_error: Option<String>,
     monitor_device: Option<DeviceRef>,
@@ -88,6 +96,34 @@ impl Engine {
         }
     }
 
+    pub fn sources(&self) -> &[Source] {
+        &self.sources
+    }
+
+    pub fn configure(&mut self, id: ChannelId, change: impl FnOnce(&mut SourceConfig)) {
+        if let Some(source) = self.sources.iter_mut().find(|s| s.id == id) {
+            change(&mut source.config);
+            source.apply();
+        }
+    }
+
+    pub fn take_peak(&self) -> f32 {
+        self.master.meter.take()
+    }
+
+    pub fn waveform(&self) -> &Waveform {
+        &self.master.waveform
+    }
+
+    pub fn monitor_volume(&self) -> Volume {
+        self.monitor_volume
+    }
+
+    pub fn set_monitor_volume(&mut self, volume: Volume) {
+        self.monitor_volume = volume;
+        self.apply_master();
+    }
+
     pub fn monitor_device(&self) -> Option<&DeviceRef> {
         self.monitor_device.as_ref()
     }
@@ -113,9 +149,9 @@ impl Engine {
         self.apply_master();
     }
 
-    pub fn apply_master(&self) {
+    fn apply_master(&self) {
         self.master.mute.store(self.muted, Relaxed);
-        self.master.monitor_gain.set(volume_to_gain(self.monitor_volume));
+        self.master.monitor_gain.set(self.monitor_volume.gain());
     }
 
     pub fn add_source(&mut self, config: SourceConfig) -> Result<()> {
@@ -129,7 +165,7 @@ impl Engine {
         Ok(())
     }
 
-    pub fn remove_source(&mut self, id: u64) {
+    pub fn remove_source(&mut self, id: ChannelId) {
         self.send(Command::Remove(id));
         self.sources.retain(|s| s.id != id);
     }
@@ -194,7 +230,7 @@ impl Engine {
 
     fn push_source(&mut self, config: SourceConfig) {
         let source = Source {
-            id: self.next_id,
+            id: ChannelId(self.next_id),
             config,
             params: Arc::default(),
             stream: None,
@@ -229,7 +265,7 @@ impl Engine {
         let (commands, command_rx) = RingBuffer::new(256);
         let (trash_tx, trash) = RingBuffer::new(256);
         let master = self.master.clone();
-        let stream = platform::open_mic(&self.host, move |rate| {
+        let stream = System::open_mic(&self.host, move |rate| {
             let mut mixer = Mixer::new(command_rx, trash_tx, master, rate);
             Box::new(move |frames, write| mixer.render(frames, write))
         })?;
@@ -251,13 +287,13 @@ impl Engine {
             let on_peak = move |peak| meter.meter.push(peak);
             let device = &source.config.device;
             let opened = match source.config.kind {
-                SourceKind::App => platform::list_apps()
+                SourceKind::App => System::list_apps()
                     .into_iter()
                     .find(|a| a.device.id == device.id)
                     .with_context(|| format!("{} is not running", device.name))
                     .and_then(|app| {
                         source.processes = app.processes.clone();
-                        platform::record_app(&app, on_peak)
+                        System::record_app(&app, on_peak)
                     }),
                 kind => audio::find(&self.host, device)
                     .and_then(|d| audio::record(&d, kind == SourceKind::SystemAudio, on_peak)),
@@ -318,7 +354,7 @@ fn check_feedback(source: &SourceConfig, monitor: Option<&DeviceRef>) -> Result<
     }
     let name = &source.device.name;
     ensure!(
-        !platform::is_own_device(name),
+        !System::is_own_device(name),
         "{name} already carries the mix, so adding it would cause feedback"
     );
     if let Some(monitor) = monitor {
@@ -349,7 +385,7 @@ mod tests {
         let speakers = device("b", "Speakers");
         let headphones = device("h", "Headphones");
         let mic = SourceConfig::new(SourceKind::Input, device("c", "Mic"));
-        let own = SourceConfig::new(SourceKind::Input, device("a", platform::MIC_NAME));
+        let own = SourceConfig::new(SourceKind::Input, device("a", System::MIC_NAME));
         let system = SourceConfig::new(SourceKind::SystemAudio, speakers.clone());
         let monitor = SourceConfig::new(SourceKind::Input, device("m", "Monitor of Speakers"));
 
@@ -364,12 +400,12 @@ mod tests {
     #[test]
     #[ignore = "needs the virtual microphone"]
     fn tone_comes_out_of_the_virtual_mic() {
-        platform::prepare_mic().unwrap();
+        System::prepare_mic().unwrap();
         let host = audio::host();
         let devices = audio::list_devices(&host).unwrap();
         let mic = devices
             .iter()
-            .find(|d| d.input && d.device.name.starts_with(platform::MIC_NAME))
+            .find(|d| d.input && d.device.name.starts_with(System::MIC_NAME))
             .expect("no virtual microphone");
         println!("Recording from {}", mic.device.name);
 

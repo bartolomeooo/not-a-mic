@@ -1,5 +1,5 @@
 use super::device::{DeviceIo, SYSTEM, device_rate, number, objects};
-use super::{APP_DEVICE_PREFIX, is_own_device};
+use super::{APP_DEVICE_PREFIX, Platform, System};
 use crate::audio::{AppInfo, Health, OpenStream};
 use crate::config::DeviceRef;
 use crate::dsp::Frame;
@@ -27,7 +27,7 @@ unsafe extern "C" {
     fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
-pub fn list_apps() -> Vec<AppInfo> {
+pub fn list() -> Vec<AppInfo> {
     let mut apps = BTreeMap::<String, AppInfo>::new();
     for process in objects(SYSTEM, kAudioHardwarePropertyProcessObjectList) {
         let Some(pid) = number::<c_int>(process, kAudioProcessPropertyPID) else { continue };
@@ -35,7 +35,7 @@ pub fn list_apps() -> Vec<AppInfo> {
         let Some(name) = bundle.file_stem().and_then(|n| n.to_str()).map(str::to_owned) else {
             continue;
         };
-        if is_own_device(&name) {
+        if System::is_own_device(&name) {
             continue;
         }
         let app = apps.entry(name).or_insert_with_key(|name| AppInfo {
@@ -103,7 +103,7 @@ struct AppStream {
     _tap: Tap,
 }
 
-pub fn record_app(
+pub fn record(
     app: &AppInfo,
     on_peak: impl Fn(f32) + Send + 'static,
 ) -> Result<(OpenStream, Consumer<Frame>)> {
@@ -228,7 +228,7 @@ mod tests {
             processes: vec![process],
             bundle: PathBuf::new(),
         };
-        let (stream, mut rx) = record_app(&app, |_| {}).unwrap();
+        let (stream, mut rx) = record(&app, |_| {}).unwrap();
         let mut heard = Vec::new();
         for _ in 0..20 {
             std::thread::sleep(std::time::Duration::from_millis(100));

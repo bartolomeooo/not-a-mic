@@ -1,30 +1,23 @@
+#![allow(unsafe_code)]
+
 mod apps;
 mod device;
 mod icon;
 
-pub use apps::{list_apps, record_app};
-pub use icon::app_icon;
-
-use super::Setup;
-use crate::audio::{DeviceInfo, Health, OpenStream, Render, write_frame};
+use super::{Platform, Setup};
+use crate::audio::{AppInfo, DeviceInfo, Health, Icon, OpenStream, Render, write_frame};
+use crate::dsp::Frame;
 use anyhow::{Context, Result, bail, ensure};
 use device::{DeviceIo, device_rate, device_with_uid};
 use objc2_core_audio::AudioObjectID;
+use rtrb::Consumer;
 use std::path::Path;
 use std::process::Command;
 
-pub const MIC_NAME: &str = "Not a Mic";
 const APP_DEVICE_PREFIX: &str = "Not a Mic: ";
 const SYSTEM_AUDIO_DEVICE_PREFIX: &str = "Cpal loopback aggregate";
 const PLAYBACK_UID: &str = "NotAMic_2_UID";
 const INSTALLED_DRIVER: &str = "/Library/Audio/Plug-Ins/HAL/NotAMic.driver";
-
-pub const SETUP: Setup = Setup {
-    text: "Add the Not a Mic microphone to your Mac. You only do this once. macOS will ask for \
-           your password, and all sound will stop for a moment.",
-    button: Some("Add microphone"),
-    link: None,
-};
 
 const DRIVER_FILES: [(&str, &[u8]); 3] = [
     (
@@ -44,45 +37,82 @@ const DRIVER_FILES: [(&str, &[u8]); 3] = [
     ),
 ];
 
-pub fn is_own_device(name: &str) -> bool {
-    name == MIC_NAME
-        || name.starts_with(APP_DEVICE_PREFIX)
-        || name.starts_with(SYSTEM_AUDIO_DEVICE_PREFIX)
-}
+pub struct System;
 
-pub fn prepare_mic() -> Result<()> {
-    Ok(())
-}
+impl Platform for System {
+    const MIC_NAME: &'static str = "Not a Mic";
+    const SETUP: Setup = Setup {
+        text: "Add the Not a Mic microphone to your Mac. You only do this once. macOS will ask for \
+           your password, and all sound will stop for a moment.",
+        button: Some("Add microphone"),
+        link: None,
+    };
 
-pub fn mic_present(_: &[DeviceInfo]) -> bool {
-    playback_device().is_some()
-}
+    fn is_own_device(name: &str) -> bool {
+        name == Self::MIC_NAME
+            || name.starts_with(APP_DEVICE_PREFIX)
+            || name.starts_with(SYSTEM_AUDIO_DEVICE_PREFIX)
+    }
 
-pub fn install_mic() -> Result<()> {
-    let dir = std::env::temp_dir().join(format!("not-a-mic-driver-{}", std::process::id()));
-    let result = write_driver(&dir).and_then(|()| {
-        let source = dir.join("NotAMic.driver");
-        let source = source.to_str().context("unusual temporary folder path")?;
-        ensure!(!source.contains(['\'', '"', '\\']), "unusual temporary folder path");
-        run_as_admin(
-            &format!(
-                "mkdir -p /Library/Audio/Plug-Ins/HAL && rm -rf {INSTALLED_DRIVER} && \
+    fn mic_present(_: &[DeviceInfo]) -> bool {
+        playback_device().is_some()
+    }
+
+    fn install_mic() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("not-a-mic-driver-{}", std::process::id()));
+        let result = write_driver(&dir).and_then(|()| {
+            let source = dir.join("NotAMic.driver");
+            let source = source.to_str().context("unusual temporary folder path")?;
+            ensure!(!source.contains(['\'', '"', '\\']), "unusual temporary folder path");
+            run_as_admin(
+                &format!(
+                    "mkdir -p /Library/Audio/Plug-Ins/HAL && rm -rf {INSTALLED_DRIVER} && \
                  cp -R '{source}' {INSTALLED_DRIVER} && \
                  chown -R root:wheel {INSTALLED_DRIVER} && killall coreaudiod"
-            ),
-            "Not a Mic wants to add its microphone.",
-        )
-    });
-    let _ = std::fs::remove_dir_all(&dir);
-    result
-}
+                ),
+                "Not a Mic wants to add its microphone.",
+            )
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        result
+    }
 
-pub fn uninstall_mic() -> Result<()> {
-    ensure!(Path::new(INSTALLED_DRIVER).exists(), "the Not a Mic microphone is not installed");
-    run_as_admin(
-        &format!("rm -rf {INSTALLED_DRIVER} && killall coreaudiod"),
-        "Not a Mic wants to remove its microphone.",
-    )
+    fn uninstall_mic() -> Result<()> {
+        ensure!(Path::new(INSTALLED_DRIVER).exists(), "the Not a Mic microphone is not installed");
+        run_as_admin(
+            &format!("rm -rf {INSTALLED_DRIVER} && killall coreaudiod"),
+            "Not a Mic wants to remove its microphone.",
+        )
+    }
+
+    fn open_mic(_: &cpal::Host, make_render: impl FnOnce(u32) -> Render) -> Result<OpenStream> {
+        let device = playback_device().context("the Not a Mic microphone is not installed")?;
+        let rate = device_rate(device)?;
+        let mut render = make_render(rate);
+        let health = Health::default();
+        let io = DeviceIo::start(device, health.clone(), move |_, output| {
+            let channels = output.channels;
+            render(output.samples.len() / channels, &mut |i, frame| {
+                write_frame(&mut output.samples[i * channels..][..channels], frame)
+            });
+        })?;
+        Ok(OpenStream::new(io, rate, health))
+    }
+
+    fn list_apps() -> Vec<AppInfo> {
+        apps::list()
+    }
+
+    fn app_icon(bundle: &Path, size: usize) -> Option<Icon> {
+        icon::draw(bundle, size)
+    }
+
+    fn record_app(
+        app: &AppInfo,
+        on_peak: impl Fn(f32) + Send + 'static,
+    ) -> Result<(OpenStream, Consumer<Frame>)> {
+        apps::record(app, on_peak)
+    }
 }
 
 fn write_driver(dir: &Path) -> Result<()> {
@@ -115,30 +145,16 @@ fn playback_device() -> Option<AudioObjectID> {
     device_with_uid(PLAYBACK_UID)
 }
 
-pub fn open_mic(_: &cpal::Host, make_render: impl FnOnce(u32) -> Render) -> Result<OpenStream> {
-    let device = playback_device().context("the Not a Mic microphone is not installed")?;
-    let rate = device_rate(device)?;
-    let mut render = make_render(rate);
-    let health = Health::default();
-    let io = DeviceIo::start(device, health.clone(), move |_, output| {
-        let channels = output.channels;
-        render(output.samples.len() / channels, &mut |i, frame| {
-            write_frame(&mut output.samples[i * channels..][..channels], frame)
-        });
-    })?;
-    Ok(OpenStream::new(io, rate, health))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn own_devices_are_hidden() {
-        assert!(is_own_device("Not a Mic"));
-        assert!(is_own_device("Not a Mic: Spotify"));
-        assert!(is_own_device("Cpal loopback aggregate 12.0"));
-        assert!(!is_own_device("MacBook Pro Microphone"));
+        assert!(System::is_own_device("Not a Mic"));
+        assert!(System::is_own_device("Not a Mic: Spotify"));
+        assert!(System::is_own_device("Cpal loopback aggregate 12.0"));
+        assert!(!System::is_own_device("MacBook Pro Microphone"));
     }
 
     #[test]

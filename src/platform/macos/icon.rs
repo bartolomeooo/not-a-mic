@@ -7,7 +7,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use std::path::Path;
 use std::ptr::null_mut;
 
-pub fn app_icon(bundle: &Path, size: usize) -> Option<Icon> {
+pub fn draw(bundle: &Path, size: usize) -> Option<Icon> {
     let path = NSString::from_str(bundle.to_str()?);
     let image = NSWorkspace::sharedWorkspace().iconForFile(&path);
     let side = size as isize;
@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn draws_an_icon() {
-        let icon = app_icon(Path::new("/System/Applications/Calculator.app"), 40).unwrap();
+        let icon = draw(Path::new("/System/Applications/Calculator.app"), 40).unwrap();
         assert_eq!(icon.rgba.len(), 40 * 40 * 4);
         let center = &icon.rgba[(20 * 40 + 20) * 4..][..4];
         assert_eq!(center[3], 255);

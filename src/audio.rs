@@ -1,6 +1,6 @@
 use crate::config::DeviceRef;
 use crate::dsp::Frame;
-use crate::platform;
+use crate::platform::{Platform, System};
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -8,7 +8,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use std::any::Any;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 const OPEN_TIMEOUT: Option<Duration> = Some(Duration::from_secs(3));
@@ -44,11 +44,11 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn take(host: &cpal::Host) -> Result<Self> {
         let mut devices = list_devices(host)?;
-        if !platform::mic_present(&devices) && platform::prepare_mic().is_ok() {
+        if !System::mic_present(&devices) && System::prepare_mic().is_ok() {
             devices = list_devices(host)?;
         }
-        let mic_present = platform::mic_present(&devices);
-        Ok(Self { devices, apps: platform::list_apps(), mic_present })
+        let mic_present = System::mic_present(&devices);
+        Ok(Self { devices, apps: System::list_apps(), mic_present })
     }
 }
 
@@ -98,11 +98,15 @@ impl Health {
     }
 
     pub fn error(&self) -> Option<String> {
-        self.0.error.lock().unwrap().clone()
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<String>> {
+        self.0.error.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn fail(&self, message: String) {
-        *self.0.error.lock().unwrap() = Some(message);
+        *self.lock() = Some(message);
     }
 
     fn callback(&self) -> impl FnMut(cpal::Error) + Send + 'static {

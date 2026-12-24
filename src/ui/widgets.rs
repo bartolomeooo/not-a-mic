@@ -1,11 +1,11 @@
 use super::theme::{Palette, bold, icons};
+use crate::config::Volume;
 use crate::dsp::{WAVEFORM_PEAKS_PER_SECOND, Waveform};
 use eframe::egui::{
-    self, Align2, Button, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, StrokeKind,
-    TextureHandle, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    self, Align2, Button, Color32, CornerRadius, CursorIcon, Mesh, Rect, Response, Sense,
+    StrokeKind, TextureHandle, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
-pub const MAX_VOLUME: f32 = 2.0;
 pub const SILENCE_DB: f32 = -60.0;
 
 fn to_db(gain: f32) -> f32 {
@@ -89,9 +89,14 @@ pub fn reading(ui: &mut Ui, text: String, width: f32, color: Color32) {
 #[derive(Default)]
 pub struct WaveView {
     position: f64,
+    moving: bool,
 }
 
 impl WaveView {
+    pub fn is_moving(&self) -> bool {
+        self.moving
+    }
+
     pub fn show(&mut self, ui: &mut Ui, p: Palette, source: &Waveform, color: Color32, dt: f32) {
         const HEIGHT: f32 = 48.0;
         const PITCH: f32 = 3.0;
@@ -110,14 +115,20 @@ impl WaveView {
         let painter = ui.painter().with_clip_rect(rect);
         let newest = self.position / PEAKS_PER_BAR as f64;
         let count = (rect.width() / PITCH) as i64 + 2;
+        self.moving = false;
+        let mut bars = Mesh::default();
+        bars.reserve_vertices(count as usize * 4);
+        bars.reserve_triangles(count as usize * 2);
         for bar in newest.floor() as i64 - count..newest.floor() as i64 {
             let first = usize::try_from(bar * PEAKS_PER_BAR as i64).ok();
             let peak = first.map_or(0.0, |first| source.loudest(first, PEAKS_PER_BAR));
             let height = (peak.sqrt() * HEIGHT).max(2.0);
+            self.moving |= height > 2.0;
             let x = rect.right() - ((newest - bar as f64) as f32 - 0.5) * PITCH;
             let area = Rect::from_center_size(pos2(x, rect.center().y), vec2(2.0, height));
-            painter.rect_filled(area, 1.0, if height > 2.0 { color } else { p.control });
+            bars.add_colored_rect(area, if height > 2.0 { color } else { p.control });
         }
+        painter.add(bars);
     }
 }
 
@@ -126,7 +137,7 @@ fn approach(dt: f32, seconds: f32) -> f32 {
 }
 
 pub struct Level {
-    recent: [f32; 5],
+    recent: [f32; 3],
     frame: usize,
     shown: f32,
     text: f32,
@@ -135,7 +146,7 @@ pub struct Level {
 
 impl Default for Level {
     fn default() -> Self {
-        Self { recent: [0.0; 5], frame: 0, shown: SILENCE_DB, text: SILENCE_DB, text_age: 0.0 }
+        Self { recent: [0.0; 3], frame: 0, shown: SILENCE_DB, text: SILENCE_DB, text_age: 0.0 }
     }
 }
 
@@ -155,6 +166,10 @@ impl Level {
             self.text = self.shown;
             self.text_age = 0.0;
         }
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.shown > SILENCE_DB + 0.1
     }
 
     pub fn db(&self) -> f32 {
@@ -198,7 +213,7 @@ pub fn volume(
     ui: &mut Ui,
     p: Palette,
     label: &str,
-    value: &mut f32,
+    volume: &mut Volume,
     level_db: f32,
     color: Color32,
     width: f32,
@@ -208,32 +223,34 @@ pub fn volume(
     let track = Rect::from_center_size(rect.center(), vec2(width, 6.0));
     let span = (track.left() + KNOB)..=(track.right() - KNOB);
 
-    let before = *value;
+    let mut value = volume.get();
+    let before = value;
     if response.double_clicked() {
-        *value = 1.0;
+        value = 1.0;
     } else if let Some(pointer) = response.interact_pointer_pos().filter(|_| response.dragged()) {
-        *value = egui::remap_clamp(pointer.x, span.clone(), 0.0..=MAX_VOLUME);
-        if (*value - 1.0).abs() < 0.04 {
-            *value = 1.0;
+        value = egui::remap_clamp(pointer.x, span.clone(), 0.0..=Volume::MAX);
+        if (value - 1.0).abs() < 0.04 {
+            value = 1.0;
         }
     }
     if response.has_focus() {
         let step = ui.input(|i| {
             i.num_presses(egui::Key::ArrowRight) as f32 - i.num_presses(egui::Key::ArrowLeft) as f32
         });
-        *value = (*value + step * 0.05).clamp(0.0, MAX_VOLUME);
+        value = (value + step * 0.05).clamp(0.0, Volume::MAX);
     }
-    if *value != before {
+    if value != before {
+        *volume = Volume::new(value);
         response.mark_changed();
     }
 
     paint_level(ui, p, track, level_db, color);
-    let x = egui::remap(*value, 0.0..=MAX_VOLUME, span);
+    let x = egui::remap(value, 0.0..=Volume::MAX, span);
     let radius = if response.hovered() || response.has_focus() { KNOB + 1.0 } else { KNOB };
     let center = pos2(x, rect.center().y);
     ui.painter().circle(center, radius, p.text, (2.0, p.card));
 
-    let shown = *value as f64 * 100.0;
+    let shown = value as f64 * 100.0;
     response.widget_info(|| WidgetInfo {
         label: Some(label.to_owned()),
         value: Some(shown),
@@ -260,7 +277,7 @@ mod tests {
         assert!((last + 6.0).abs() < 0.1);
         level.update(0.0, 1.0 / 60.0);
         assert!((level.db() - last).abs() < 0.1);
-        (0..5).for_each(|_| level.update(0.0, 1.0 / 60.0));
+        (0..3).for_each(|_| level.update(0.0, 1.0 / 60.0));
         assert!(level.db() < last && level.db() > last - 8.0);
         (0..300).for_each(|_| level.update(0.0, 1.0 / 60.0));
         assert_eq!(level.text(), "-\u{221E} dB");

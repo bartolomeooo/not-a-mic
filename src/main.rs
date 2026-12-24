@@ -6,10 +6,12 @@ mod dsp;
 mod engine;
 mod platform;
 mod ui;
+mod update;
 
 use anyhow::{Context, Result, anyhow, bail};
 use config::Config;
 use engine::Engine;
+use platform::{Platform, System};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -32,8 +34,8 @@ fn main() -> Result<()> {
         match arg.as_str() {
             "--headless" => headless = true,
             "--config" => path = Some(args.next().context("--config needs a file")?.into()),
-            "--install-mic" => return platform::install_mic(),
-            "--uninstall-mic" => return platform::uninstall_mic(),
+            "--install-mic" => return System::install_mic(),
+            "--uninstall-mic" => return System::uninstall_mic(),
             "--list-devices" => return print_devices(),
             "--help" | "-h" => {
                 println!("{HELP}");
@@ -68,23 +70,23 @@ fn run_window(path: PathBuf) -> Result<()> {
     eframe::run_native(
         "not-a-mic",
         options,
-        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, config, path, warning)))),
+        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, config, path, warning)?))),
     )
     .map_err(|e| anyhow!("cannot open the window: {e}"))
 }
 
 fn run_headless(config: Config) -> Result<()> {
-    platform::prepare_mic()?;
+    System::prepare_mic()?;
     let host = audio::host();
     let mut engine = Engine::new(config);
-    println!("Mixing {} sources into {}", engine.sources.len(), platform::MIC_NAME);
+    println!("Mixing {} sources into {}", engine.sources().len(), System::MIC_NAME);
     let mut reported = Vec::new();
     loop {
         let errors: Vec<String> = engine
             .mic_error()
             .into_iter()
             .chain(engine.monitor_error())
-            .chain(engine.sources.iter().filter_map(|s| s.error()))
+            .chain(engine.sources().iter().filter_map(|s| s.error()))
             .collect();
         if errors != reported {
             errors.iter().for_each(|e| eprintln!("error: {e}"));
@@ -106,10 +108,10 @@ fn print_devices() -> Result<()> {
         };
         println!("{direction:7} {}  ({})", d.device.name, d.device.id);
     }
-    for app in platform::list_apps() {
+    for app in System::list_apps() {
         println!("app     {}", app.device.name);
     }
-    let state = if platform::mic_present(&devices) { "ready" } else { "not installed" };
+    let state = if System::mic_present(&devices) { "ready" } else { "not installed" };
     println!("\nVirtual microphone: {state}");
     Ok(())
 }

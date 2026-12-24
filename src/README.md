@@ -3,11 +3,12 @@
 | Path | Contents |
 |------|----------|
 | `main.rs` | Command line options, window and headless mode |
-| `ui/` | The window: `mod.rs` layout, `widgets.rs` controls, `theme.rs` colors and fonts |
+| `ui/` | The window. `mod.rs` holds the state, each section has its own file, `widgets.rs` has the controls, `theme.rs` colors and fonts |
 | `engine.rs` | Sources, reconnecting, protection against feedback |
 | `audio.rs` | Opening devices with [cpal](https://github.com/RustAudio/cpal) |
-| `dsp.rs` | Mixer, resampler and limiter, with no device access |
-| `platform/` | The virtual microphone on each system |
+| `dsp/` | `mixer.rs`, `reader.rs` (resampling) and `params.rs` (values shared between threads), with no device access |
+| `platform/` | The `Platform` trait and one implementation for each system |
+| `update/` | Finding, checking and installing new versions |
 | `config.rs` | Saved settings |
 
 ## How sound flows
@@ -47,7 +48,8 @@ example after the computer wakes up.
 
 ## Adding a system
 
-Create a file in `platform/` with the functions listed in `platform/mod.rs`:
+Create a file in `platform/` with a type called `System` that implements the
+`Platform` trait. The compiler tells you what is missing:
 
 | Item | Purpose |
 |------|---------|
@@ -62,7 +64,15 @@ Create a file in `platform/` with the functions listed in `platform/mod.rs`:
 | `record_app` | Records only those processes |
 | `app_icon` | The app's icon as pixels |
 
-`no_apps.rs` stands in for the last three where they are not written yet.
+`prepare_mic` and the last three have defaults that do nothing or say that the
+system is not supported yet.
+
+## Staying light
+
+The mixer needs very little: 32 sources take about 3% of one core on an Apple M1.
+Drawing the window costs more, so `App::frame_time` picks how often to draw: 30 times
+a second while sound moves, 15 in the background, 4 in silence, and once when the
+window is minimized.
 
 ## Recording one app
 
@@ -70,6 +80,13 @@ On macOS, `platform/macos/apps.rs` asks the system for a process tap and wraps i
 a private aggregate device. Browsers and similar apps play sound from helper
 processes, so all processes inside the same `.app` count as one app. When that set
 changes, `Engine::tick` opens the tap again.
+
+## Updates
+
+`Updater` asks GitHub for the latest release at the start and once a day. It accepts
+an archive only from this repository and only if its SHA-256 checksum matches. The new
+version is unpacked next to the old one and then swapped by renaming, so a failure
+leaves the old version in place. Builds in `target/` and `dist/` never update.
 
 ## Saved state
 
