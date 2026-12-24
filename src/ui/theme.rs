@@ -15,32 +15,35 @@ pub struct Palette {
     pub text: Color32,
     pub weak: Color32,
     pub accent: Color32,
+    pub level: Color32,
     pub danger: Color32,
     pub on_color: Color32,
 }
 
 const DARK: Palette = Palette {
-    background: Color32::from_rgb(20, 21, 24),
-    card: Color32::from_rgb(30, 31, 36),
-    control: Color32::from_rgb(46, 48, 55),
-    hover: Color32::from_rgb(60, 62, 71),
-    text: Color32::from_rgb(242, 243, 245),
-    weak: Color32::from_rgb(154, 156, 166),
-    accent: Color32::from_rgb(61, 214, 140),
-    danger: Color32::from_rgb(255, 107, 107),
-    on_color: Color32::from_rgb(16, 18, 20),
+    background: Color32::from_rgb(22, 21, 20),
+    card: Color32::from_rgb(32, 31, 29),
+    control: Color32::from_rgb(50, 48, 45),
+    hover: Color32::from_rgb(64, 62, 58),
+    text: Color32::from_rgb(245, 243, 239),
+    weak: Color32::from_rgb(160, 156, 149),
+    accent: Color32::from_rgb(226, 221, 212),
+    level: Color32::from_rgb(172, 166, 156),
+    danger: Color32::from_rgb(232, 112, 88),
+    on_color: Color32::from_rgb(24, 23, 21),
 };
 
 const LIGHT: Palette = Palette {
-    background: Color32::from_rgb(244, 244, 246),
-    card: Color32::from_rgb(255, 255, 255),
-    control: Color32::from_rgb(231, 232, 236),
-    hover: Color32::from_rgb(218, 220, 226),
-    text: Color32::from_rgb(23, 24, 28),
-    weak: Color32::from_rgb(98, 100, 110),
-    accent: Color32::from_rgb(14, 138, 74),
-    danger: Color32::from_rgb(201, 42, 52),
-    on_color: Color32::WHITE,
+    background: Color32::from_rgb(244, 242, 238),
+    card: Color32::from_rgb(255, 254, 252),
+    control: Color32::from_rgb(231, 228, 222),
+    hover: Color32::from_rgb(219, 215, 208),
+    text: Color32::from_rgb(31, 29, 27),
+    weak: Color32::from_rgb(107, 103, 97),
+    accent: Color32::from_rgb(52, 49, 45),
+    level: Color32::from_rgb(138, 132, 123),
+    danger: Color32::from_rgb(190, 62, 44),
+    on_color: Color32::from_rgb(255, 254, 252),
 };
 
 pub fn palette(ctx: &Context) -> Palette {

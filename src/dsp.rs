@@ -9,7 +9,7 @@ pub type Frame = [f32; 2];
 
 pub const MAX_CHANNELS: usize = 32;
 pub const WAVEFORM_PEAKS_PER_SECOND: u32 = 100;
-const WAVEFORM_PEAKS: usize = 600;
+const WAVEFORM_PEAKS: usize = 4096;
 const LIMITER_CEILING: f32 = 0.97;
 
 #[derive(Default)]
@@ -59,17 +59,16 @@ impl Waveform {
         self.written.store(index + 1, Release);
     }
 
-    pub fn bars(&self, count: usize, peaks_per_bar: usize) -> Vec<f32> {
-        let count = count.min(WAVEFORM_PEAKS / peaks_per_bar - 1);
-        let last_bar = self.written.load(Acquire) / peaks_per_bar;
-        (0..count)
-            .map(|i| {
-                let Some(bar) = (last_bar + i).checked_sub(count) else { return 0.0 };
-                (0..peaks_per_bar)
-                    .map(|j| self.peaks[(bar * peaks_per_bar + j) % WAVEFORM_PEAKS].get())
-                    .fold(0.0, f32::max)
-            })
-            .collect()
+    pub fn written(&self) -> usize {
+        self.written.load(Acquire)
+    }
+
+    pub fn loudest(&self, from: usize, count: usize) -> f32 {
+        let written = self.written();
+        (from..from + count)
+            .filter(|i| *i < written && i + WAVEFORM_PEAKS > written)
+            .map(|i| self.peaks[i % WAVEFORM_PEAKS].get())
+            .fold(0.0, f32::max)
     }
 }
 
@@ -535,22 +534,22 @@ mod tests {
         r.mixer.render(48_000, |_, _| {});
         tone.mute.store(true, Relaxed);
         r.mixer.render(24_000, |_, _| {});
-        let bars = r.master.waveform.bars(50, 2);
-        assert_eq!(bars.len(), 50);
-        assert!(bars[..24].iter().all(|b| (b - 0.25).abs() < 0.01), "{bars:?}");
-        assert!(bars[30..].iter().all(|b| *b < 0.001), "{bars:?}");
+        let wave = &r.master.waveform;
+        assert_eq!(wave.written(), 150);
+        assert!((wave.loudest(50, 50) - 0.25).abs() < 0.01);
+        assert!(wave.loudest(110, 40) < 0.001);
     }
 
     #[test]
-    fn waveform_starts_empty_and_wraps() {
+    fn waveform_forgets_old_peaks() {
         let waveform = Waveform::default();
-        assert_eq!(waveform.bars(4, 2), [0.0; 4]);
-        for i in 0..WAVEFORM_PEAKS * 2 + 3 {
-            waveform.push(i as f32);
-        }
-        let last = (WAVEFORM_PEAKS * 2 + 1) as f32;
-        assert_eq!(waveform.bars(2, 2), [last - 2.0, last]);
-        assert_eq!(waveform.bars(10_000, 2).len(), WAVEFORM_PEAKS / 2 - 1);
+        assert_eq!(waveform.loudest(0, 4), 0.0);
+        waveform.push(1.0);
+        assert_eq!(waveform.loudest(0, 4), 1.0);
+        (0..WAVEFORM_PEAKS).for_each(|_| waveform.push(0.5));
+        assert_eq!(waveform.loudest(0, 1), 0.0);
+        assert_eq!(waveform.loudest(WAVEFORM_PEAKS, 1), 0.5);
+        assert_eq!(waveform.loudest(WAVEFORM_PEAKS + 1, 4), 0.0);
     }
 
     #[test]

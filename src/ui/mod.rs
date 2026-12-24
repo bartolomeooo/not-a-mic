@@ -17,13 +17,15 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use theme::{Palette, bold, icons, palette, with_icon};
 use widgets::{
-    badge, card, decibels, meter, picture_button, reading, round_button, to_db, toggle, volume,
-    waveform,
+    Level, SILENCE_DB, WaveView, badge, card, meter, picture_button, reading, round_button, toggle,
+    volume,
 };
 
 const READING_WIDTH: f32 = 44.0;
 const PERCENT_WIDTH: f32 = 36.0;
 const ICON_PIXELS: usize = 80;
+const FRAME: Duration = Duration::from_millis(16);
+const BACKGROUND_FRAME: Duration = Duration::from_millis(33);
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
 
 pub struct App {
@@ -34,7 +36,9 @@ pub struct App {
     scans: Receiver<Snapshot>,
     scan: Option<Snapshot>,
     install: Option<Receiver<anyhow::Result<()>>>,
-    levels: HashMap<Option<u64>, f32>,
+    master_level: Level,
+    wave: WaveView,
+    levels: HashMap<u64, Level>,
     icons: HashMap<String, Option<TextureHandle>>,
     message: Option<String>,
 }
@@ -50,6 +54,8 @@ impl App {
             scans: start_scanning(),
             scan: None,
             install: None,
+            master_level: Level::default(),
+            wave: WaveView::default(),
             levels: HashMap::new(),
             icons: HashMap::new(),
             message: None,
@@ -98,12 +104,6 @@ impl App {
         }
     }
 
-    fn level(&mut self, key: Option<u64>, peak: f32, dt: f32) -> f32 {
-        let shown = self.levels.entry(key).or_insert(-60.0);
-        *shown = to_db(peak).max(*shown - 30.0 * dt);
-        *shown
-    }
-
     fn mic_card(&mut self, ui: &mut Ui, p: Palette, dt: f32) {
         let live = self.engine.is_live();
         let missing = !live && self.scan.as_ref().is_some_and(|s| !s.mic_present);
@@ -113,7 +113,7 @@ impl App {
         }
         let muted = self.engine.muted();
         let peak = self.engine.master.meter.take();
-        let db = self.level(None, if live { peak } else { 0.0 }, dt);
+        self.master_level.update(if live { peak } else { 0.0 }, dt);
         card(ui, p, |ui| {
             ui.horizontal(|ui| {
                 let (symbol, fill) = match (live, muted) {
@@ -141,10 +141,12 @@ impl App {
             });
             ui.add_space(4.0);
             let color = if muted { p.weak } else { p.accent };
-            waveform(ui, p, &self.engine.master.waveform, color);
+            self.wave.show(ui, p, &self.engine.master.waveform, color, dt);
             ui.horizontal(|ui| {
-                meter(ui, p, db, color, ui.available_width() - READING_WIDTH - 8.0);
-                reading(ui, decibels(db), READING_WIDTH, p.weak);
+                let width = ui.available_width() - READING_WIDTH - 8.0;
+                let color = if muted { p.weak } else { p.level };
+                meter(ui, p, self.master_level.db(), color, width);
+                reading(ui, self.master_level.text(), READING_WIDTH, p.text);
             });
             if let Some(e) = self.engine.mic_error() {
                 ui.colored_label(p.danger, e);
@@ -207,7 +209,7 @@ impl App {
             }
             if let Some(id) = remove {
                 self.engine.remove_source(id);
-                self.levels.remove(&Some(id));
+                self.levels.remove(&id);
             }
         });
     }
@@ -216,7 +218,9 @@ impl App {
         let source = &self.engine.sources[i];
         let id = source.id();
         let peak = source.params.meter.take() * volume_to_gain(source.config.volume);
-        let db = self.level(Some(id), peak, dt);
+        let level = self.levels.entry(id).or_default();
+        level.update(peak, dt);
+        let (db, decibels) = (level.db(), level.text());
         let device_id = &self.engine.sources[i].config.device.id;
         let picture = self.icons.get(device_id).cloned().flatten();
         let source = &mut self.engine.sources[i];
@@ -269,14 +273,14 @@ impl App {
                         if let Some(e) = &error {
                             ui.label(RichText::new(e).color(p.danger));
                         } else {
-                            let color = if heard { p.accent } else { p.weak };
+                            let color = if heard { p.level } else { p.hover };
                             ui.horizontal(|ui| {
                                 let readings = PERCENT_WIDTH + READING_WIDTH + 16.0;
                                 let width = ui.available_width() - readings;
                                 volume(ui, p, &c.device.name, &mut c.volume, db, color, width);
                                 let percent = format!("{:.0}%", c.volume * 100.0);
                                 reading(ui, percent, PERCENT_WIDTH, p.weak);
-                                reading(ui, decibels(db), READING_WIDTH, p.text);
+                                reading(ui, decibels, READING_WIDTH, p.text);
                             });
                         }
                     });
@@ -382,7 +386,7 @@ impl App {
             if selected.is_some() {
                 let width = ui.available_width();
                 let value = &mut self.engine.monitor_volume;
-                if volume(ui, p, "Listening volume", value, -60.0, p.accent, width).changed() {
+                if volume(ui, p, "Listening volume", value, SILENCE_DB, p.level, width).changed() {
                     self.engine.apply_master();
                 }
             }
@@ -425,7 +429,8 @@ impl eframe::App for App {
             ui.add_space(8.0);
             self.sources(ui, p, dt);
         });
-        ctx.request_repaint_after(Duration::from_millis(33));
+        let focused = ctx.input(|i| i.focused);
+        ctx.request_repaint_after(if focused { FRAME } else { BACKGROUND_FRAME });
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {

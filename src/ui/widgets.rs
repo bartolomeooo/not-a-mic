@@ -1,14 +1,14 @@
 use super::theme::{Palette, bold, icons};
-use crate::dsp::Waveform;
+use crate::dsp::{WAVEFORM_PEAKS_PER_SECOND, Waveform};
 use eframe::egui::{
     self, Align2, Button, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, StrokeKind,
     TextureHandle, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 pub const MAX_VOLUME: f32 = 2.0;
-const SILENCE_DB: f32 = -60.0;
+pub const SILENCE_DB: f32 = -60.0;
 
-pub fn to_db(gain: f32) -> f32 {
+fn to_db(gain: f32) -> f32 {
     (20.0 * gain.max(1e-6).log10()).clamp(SILENCE_DB, 0.0)
 }
 
@@ -78,22 +78,87 @@ pub fn reading(ui: &mut Ui, text: String, width: f32, color: Color32) {
     ui.painter().text(rect.right_center(), Align2::RIGHT_CENTER, text, font, color);
 }
 
-pub fn decibels(db: f32) -> String {
-    if db <= SILENCE_DB { "-\u{221E} dB".into() } else { format!("{db:.0} dB") }
+#[derive(Default)]
+pub struct WaveView {
+    position: f64,
 }
 
-pub fn waveform(ui: &mut Ui, p: Palette, source: &Waveform, color: Color32) {
-    const HEIGHT: f32 = 48.0;
-    const PITCH: f32 = 3.0;
-    const PEAKS_PER_BAR: usize = 2;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
-    let bars = source.bars((rect.width() / PITCH) as usize, PEAKS_PER_BAR);
-    let start = rect.right() - bars.len() as f32 * PITCH;
-    for (i, peak) in bars.into_iter().enumerate() {
-        let height = (peak.sqrt() * HEIGHT).max(2.0);
-        let center = pos2(start + (i as f32 + 0.5) * PITCH, rect.center().y);
-        let color = if height > 2.0 { color } else { p.control };
-        ui.painter().rect_filled(Rect::from_center_size(center, vec2(2.0, height)), 1.0, color);
+impl WaveView {
+    pub fn show(&mut self, ui: &mut Ui, p: Palette, source: &Waveform, color: Color32, dt: f32) {
+        const HEIGHT: f32 = 48.0;
+        const PITCH: f32 = 3.0;
+        const PEAKS_PER_BAR: usize = 4;
+        const DELAY: f64 = 6.0;
+        const JUMP: f64 = 40.0;
+
+        let target = source.written() as f64 - DELAY;
+        self.position += dt as f64 * WAVEFORM_PEAKS_PER_SECOND as f64;
+        self.position += (target - self.position) * approach(dt, 0.5) as f64;
+        if (target - self.position).abs() > JUMP {
+            self.position = target;
+        }
+
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        let newest = self.position / PEAKS_PER_BAR as f64;
+        let count = (rect.width() / PITCH) as i64 + 2;
+        for bar in newest.floor() as i64 - count..newest.floor() as i64 {
+            let first = usize::try_from(bar * PEAKS_PER_BAR as i64).ok();
+            let peak = first.map_or(0.0, |first| source.loudest(first, PEAKS_PER_BAR));
+            let height = (peak.sqrt() * HEIGHT).max(2.0);
+            let x = rect.right() - ((newest - bar as f64) as f32 - 0.5) * PITCH;
+            let area = Rect::from_center_size(pos2(x, rect.center().y), vec2(2.0, height));
+            painter.rect_filled(area, 1.0, if height > 2.0 { color } else { p.control });
+        }
+    }
+}
+
+fn approach(dt: f32, seconds: f32) -> f32 {
+    1.0 - (-dt / seconds).exp()
+}
+
+pub struct Level {
+    recent: [f32; 5],
+    frame: usize,
+    shown: f32,
+    text: f32,
+    text_age: f32,
+}
+
+impl Default for Level {
+    fn default() -> Self {
+        Self { recent: [0.0; 5], frame: 0, shown: SILENCE_DB, text: SILENCE_DB, text_age: 0.0 }
+    }
+}
+
+impl Level {
+    pub fn update(&mut self, gain: f32, dt: f32) {
+        const ATTACK: f32 = 0.03;
+        const RELEASE: f32 = 0.35;
+        const TEXT_INTERVAL: f32 = 0.2;
+
+        self.recent[self.frame % self.recent.len()] = gain;
+        self.frame += 1;
+        let target = to_db(self.recent.iter().copied().fold(0.0, f32::max));
+        let seconds = if target > self.shown { ATTACK } else { RELEASE };
+        self.shown += (target - self.shown) * approach(dt, seconds);
+        self.text_age += dt;
+        if self.text_age >= TEXT_INTERVAL {
+            self.text = self.shown;
+            self.text_age = 0.0;
+        }
+    }
+
+    pub fn db(&self) -> f32 {
+        self.shown
+    }
+
+    pub fn text(&self) -> String {
+        if self.text < SILENCE_DB + 0.5 {
+            "-\u{221E} dB".into()
+        } else {
+            format!("{:.0} dB", self.text)
+        }
     }
 }
 
@@ -114,8 +179,9 @@ fn paint_level(ui: &Ui, p: Palette, rect: Rect, db: f32, color: Color32) {
     let radius = CornerRadius::same(3);
     ui.painter().rect_filled(rect, radius, p.control);
     let share = (db - SILENCE_DB) / -SILENCE_DB;
-    if share > 0.02 {
-        let filled = Rect::from_min_size(rect.min, vec2(rect.width() * share, rect.height()));
+    if share > 0.005 {
+        let width = (rect.width() * share).max(rect.height());
+        let filled = Rect::from_min_size(rect.min, vec2(width, rect.height()));
         ui.painter().rect_filled(filled, radius, color);
     }
 }
@@ -168,4 +234,27 @@ pub fn volume(
     response
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text("Drag to change the volume, double-click for 100%")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_moves_smoothly_and_settles() {
+        let mut level = Level::default();
+        let mut last = level.db();
+        for _ in 0..30 {
+            level.update(0.5, 1.0 / 60.0);
+            assert!(level.db() >= last);
+            last = level.db();
+        }
+        assert!((last + 6.0).abs() < 0.1);
+        level.update(0.0, 1.0 / 60.0);
+        assert!((level.db() - last).abs() < 0.1);
+        (0..5).for_each(|_| level.update(0.0, 1.0 / 60.0));
+        assert!(level.db() < last && level.db() > last - 8.0);
+        (0..300).for_each(|_| level.update(0.0, 1.0 / 60.0));
+        assert_eq!(level.text(), "-\u{221E} dB");
+    }
 }
