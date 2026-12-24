@@ -5,11 +5,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
-    /// A microphone or any other recording device.
     Input,
-    /// Whatever the system plays on an output device.
     SystemAudio,
-    /// Built-in 440 Hz tone.
     TestTone,
 }
 
@@ -49,8 +46,6 @@ impl Config {
         Ok(dirs::config_dir().context("no config directory")?.join("patchmic/config.json"))
     }
 
-    /// A missing file is a first run; a broken one is an error, so that it is
-    /// never silently overwritten.
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text)
@@ -64,7 +59,6 @@ impl Config {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        // Write aside and rename, so a crash cannot leave half a file.
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
         std::fs::rename(&tmp, path)?;

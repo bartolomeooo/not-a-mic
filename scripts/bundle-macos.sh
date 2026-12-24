@@ -1,6 +1,4 @@
 #!/bin/sh
-# Builds dist/PatchMic.app. macOS shows the microphone prompt under the app's own
-# name only when it runs from a bundle.
 set -eu
 cd "$(dirname "$0")/.."
 cargo build --release
@@ -29,6 +27,5 @@ cat > "$app/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-# Ad-hoc signature: fine on this Mac. Releases need a Developer ID and notarization.
 codesign --force --sign - "$app"
 echo "Built $app"

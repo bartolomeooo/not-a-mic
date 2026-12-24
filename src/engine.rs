@@ -1,8 +1,3 @@
-//! Owns the audio streams and connects them to the mixer.
-//!
-//! Every source records into its own ring buffer. The output device's callback
-//! runs the mixer, so the virtual microphone's clock drives everything.
-
 use crate::config::{Config, DeviceRef, SourceConfig, SourceKind};
 use crate::dsp::{
     Channel, ChannelParams, Command, Frame, Input, MAX_CHANNELS, MasterParams, Mixer, Reader,
@@ -27,8 +22,6 @@ pub struct DeviceInfo {
 }
 
 pub fn host() -> cpal::Host {
-    // PulseAudio's protocol (also spoken by PipeWire) can address the virtual
-    // sink by name; plain ALSA cannot.
     #[cfg(target_os = "linux")]
     if let Ok(host) = cpal::host_from_id(cpal::HostId::PulseAudio) {
         return host;
@@ -54,7 +47,6 @@ pub fn list_devices(host: &cpal::Host) -> Result<Vec<DeviceInfo>> {
     Ok(devices)
 }
 
-/// Set by a stream's error callback, read by the UI.
 #[derive(Clone, Default)]
 struct Health(Arc<Mutex<Option<String>>>);
 
@@ -65,7 +57,6 @@ impl Health {
     fn callback(&self) -> impl FnMut(cpal::Error) + Send + 'static {
         let health = self.clone();
         move |e| match e.kind() {
-            // The stream keeps running after these.
             ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => {}
             _ => *health.0.lock().unwrap() = Some(e.to_string()),
         }
@@ -92,7 +83,6 @@ impl Source {
     pub fn error(&self) -> Option<String> {
         self.open_error.clone().or_else(|| self.stream.as_ref()?.health.error())
     }
-    /// Copies the settings to the audio thread.
     pub fn apply(&self) {
         self.params.gain.set(db_to_gain(self.config.gain_db));
         self.params.mute.store(self.config.mute, Relaxed);
@@ -182,7 +172,6 @@ impl Engine {
         self.master.monitor_gain.set(db_to_gain(self.monitor_db));
     }
 
-    /// Whether a source would record the sound this app plays itself.
     fn check_feedback(
         sources: &[&SourceConfig],
         output: Option<&DeviceRef>,
@@ -263,7 +252,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Reopens the output and everything that feeds it.
     fn restart(&mut self) {
         self.output = None;
         self.output_error = None;
@@ -279,14 +267,12 @@ impl Engine {
         self.open_monitor();
     }
 
-    /// Call regularly. Frees what the audio thread is done with.
     pub fn collect_trash(&mut self) {
         if let Some(output) = &mut self.output {
             while output.trash.pop().is_ok() {}
         }
     }
 
-    /// Reopens failed streams whose device is present again.
     pub fn reconnect(&mut self, present: &[DeviceInfo]) {
         let available = |d: &DeviceRef| present.iter().any(|p| p.device.id == d.id);
         if self.output_error().is_some() && self.output_device.as_ref().is_some_and(available) {
@@ -305,8 +291,6 @@ impl Engine {
 
     fn send(&mut self, command: Command) {
         if let Some(output) = &mut self.output {
-            // The queue only fills up if the output stalled; reopening it on
-            // reconnect re-adds every source, so a lost command does no harm.
             let _ = output.commands.push(command);
         }
     }
@@ -347,7 +331,6 @@ impl Engine {
         out_rate: u32,
     ) -> Result<(OpenStream, Reader)> {
         let device = self.device(&source.device)?;
-        // An input stream on an output device records what that device plays.
         let config = match source.kind {
             SourceKind::SystemAudio => device.default_output_config()?,
             _ => device.default_input_config()?,
@@ -429,7 +412,6 @@ where
                 let left = f32::from_sample_(frame[0]);
                 let right = frame.get(1).map_or(left, |s| f32::from_sample_(*s));
                 peak = peak.max(left.abs()).max(right.abs());
-                // Full means nobody is reading right now; dropping is correct.
                 let _ = tx.push([left, right]);
             }
             params.meter.push(peak);
@@ -440,7 +422,6 @@ where
     Ok(stream)
 }
 
-/// Opens `device` and lets `render(frames, write)` fill it with stereo audio.
 fn play<R>(device: &cpal::Device, render: R) -> Result<OpenStream>
 where
     R: FnMut(usize, &mut dyn FnMut(usize, Frame)) + Send + 'static,
@@ -464,7 +445,6 @@ where
                     if channels == 1 {
                         out[0] = T::from_sample_((left + right) * 0.5);
                     } else {
-                        // Surround channels stay silent; cpal clears the buffer.
                         out[0] = T::from_sample_(left);
                         out[1] = T::from_sample_(right);
                     }
@@ -519,9 +499,6 @@ mod tests {
         assert!(!check(&hole_mic, Some(&hole), None));
     }
 
-    /// End to end: play the tone into the virtual mic and record it back the way
-    /// another app would. Needs a virtual cable, so it only runs on request:
-    /// `cargo test -- --ignored`
     #[test]
     #[ignore]
     fn tone_comes_out_of_the_virtual_mic() {

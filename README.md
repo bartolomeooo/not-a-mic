@@ -66,9 +66,12 @@ virtual cable's clock drives the mix.
 ## Tests
 
 ```sh
-cargo test                 # no audio devices needed
-cargo test -- --ignored    # plays a tone through the virtual mic and records it
+cargo test
+cargo test -- --ignored
 ```
+
+The first command needs no audio devices. The second plays a tone through the
+virtual microphone and records it back.
 
 ## License
 

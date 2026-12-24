@@ -1,7 +1,3 @@
-//! What differs between systems: where the virtual microphone comes from.
-
-/// Playback side of known virtual cables. Audio played there comes out of a
-/// matching microphone.
 const VIRTUAL_OUTPUTS: &[&str] = &[
     "patchmic",
     "blackhole",
@@ -18,16 +14,13 @@ pub fn is_virtual_output(name: &str) -> bool {
     VIRTUAL_OUTPUTS.iter().any(|v| name.contains(v))
 }
 
-/// Name of the microphone other apps should pick when we play to `output`.
 pub fn mic_name_for(output: &str) -> String {
     if output.to_lowercase().contains("patchmic") {
         return "PatchMic".into();
     }
-    // VB-Cable names its two ends from the cable's point of view.
     output.replace("CABLE Input", "CABLE Output").replace("CABLE In ", "CABLE Out ")
 }
 
-/// Whether `input` carries what we play to `output`, which would feed back.
 pub fn is_same_cable(output: &str, input: &str) -> bool {
     if output == input {
         return true;
@@ -84,9 +77,6 @@ pub fn setup_help() -> SetupHelp {
     }
 }
 
-/// Creates the virtual microphone where the system can do that without a driver.
-/// It stays until the sound server restarts, so apps using it keep working when
-/// PatchMic is closed.
 #[cfg(target_os = "linux")]
 pub fn ensure_virtual_mic() -> anyhow::Result<()> {
     use anyhow::{Context, ensure};

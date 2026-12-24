@@ -1,6 +1,3 @@
-//! Real-time mixing core. Nothing here allocates, locks or does I/O once built,
-//! so all of it is safe to run inside an audio callback and easy to test offline.
-
 use rtrb::{Consumer, Producer};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -10,7 +7,6 @@ pub type Frame = [f32; 2];
 pub const MAX_CHANNELS: usize = 32;
 const LIMITER_CEILING: f32 = 0.97;
 
-/// An `f32` that the UI and audio threads can share without locking.
 #[derive(Default)]
 pub struct AtomicF32(AtomicU32);
 
@@ -26,13 +22,11 @@ impl AtomicF32 {
     }
 }
 
-/// Peak meter: the audio thread raises it, the UI takes the value and resets it.
 #[derive(Default)]
 pub struct Meter(AtomicU32);
 
 impl Meter {
     pub fn push(&self, peak: f32) {
-        // For non-negative floats, bit patterns order the same way as the values.
         if peak.is_finite() {
             self.0.fetch_max(peak.abs().to_bits(), Relaxed);
         }
@@ -46,13 +40,11 @@ pub fn db_to_gain(db: f32) -> f32 {
     if db <= -60.0 { 0.0 } else { 10f32.powf(db / 20.0) }
 }
 
-/// Controls of one channel strip.
 pub struct ChannelParams {
     pub gain: AtomicF32,
     pub mute: AtomicBool,
     pub solo: AtomicBool,
     pub mono: AtomicBool,
-    /// Level before gain, so a muted source still shows that it has signal.
     pub meter: Meter,
 }
 
@@ -68,7 +60,6 @@ impl Default for ChannelParams {
     }
 }
 
-/// Controls of the final mix.
 pub struct MasterParams {
     pub gain: AtomicF32,
     pub mute: AtomicBool,
@@ -87,12 +78,6 @@ impl Default for MasterParams {
     }
 }
 
-/// Reads a ring buffer filled by another device's clock.
-///
-/// Two devices never run at exactly the same speed, even at the same nominal
-/// rate. The reader resamples with cubic interpolation and nudges its ratio by at
-/// most 0.5% to hold the buffer near `target`. After an underrun it refills
-/// before playing again and raises the target, so latency adapts to the machine.
 pub struct Reader {
     rx: Consumer<Frame>,
     hist: [Frame; 4],
@@ -124,7 +109,6 @@ impl Reader {
         }
     }
 
-    /// Call once per output block, before `next`.
     pub fn begin_block(&mut self, frames: usize) {
         let needed = frames as f64 * self.nominal;
         self.target = self.target.max(needed * 1.5);
@@ -137,7 +121,6 @@ impl Reader {
             self.priming = false;
             self.fill = self.target;
         }
-        // Audio piled up (for example after the output stalled): drop the backlog.
         if available > self.target * 4.0 {
             let excess = (available - self.target) as usize;
             if let Ok(chunk) = self.rx.read_chunk(excess) {
@@ -188,11 +171,7 @@ fn hermite(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
 
 pub enum Input {
     Device(Reader),
-    /// Built-in 440 Hz tone, for checking the virtual mic without a microphone.
-    Tone {
-        phase: f32,
-        step: f32,
-    },
+    Tone { phase: f32, step: f32 },
 }
 
 impl Input {
@@ -205,7 +184,6 @@ pub struct Channel {
     pub id: u64,
     pub params: Arc<ChannelParams>,
     pub input: Input,
-    /// Smoothed gain; starts at zero so new sources fade in.
     level: f32,
 }
 
@@ -215,22 +193,19 @@ impl Channel {
     }
 }
 
-/// Sent from the UI thread. Boxed so that the audio thread only moves pointers.
 pub enum Command {
     Add(Box<Channel>),
     Remove(u64),
     SetMonitor(Option<Producer<Frame>>),
 }
 
-/// Objects the audio thread is done with, sent back to be freed elsewhere.
-#[allow(dead_code)] // The payloads exist only to be dropped.
+#[allow(dead_code)]
 pub enum Trash {
     Channel(Box<Channel>),
     Monitor(Producer<Frame>),
 }
 
 pub struct Mixer {
-    // Boxed so that a removed channel goes to the trash without allocating.
     #[allow(clippy::vec_box)]
     channels: Vec<Box<Channel>>,
     commands: Consumer<Command>,
@@ -289,7 +264,6 @@ impl Mixer {
         }
     }
 
-    /// Produces `frames` frames, handing each one to `write`.
     pub fn render(&mut self, frames: usize, mut write: impl FnMut(usize, Frame)) {
         self.handle_commands();
 
@@ -332,7 +306,6 @@ impl Mixer {
                 if s.is_finite() { s } else { 0.0 }
             });
 
-            // Peak limiter: instant attack, slow release. Never exceeds the ceiling.
             let level = out[0].abs().max(out[1].abs());
             self.limiter += (1.0 - self.limiter) * self.limiter_release;
             if level * self.limiter > LIMITER_CEILING {
@@ -378,7 +351,6 @@ mod tests {
             self.commands.push(Command::Add(Box::new(channel))).ok().unwrap();
             params
         }
-        /// Peak of the second half of a 200 ms render, after smoothing settles.
         fn settled_peak(&mut self) -> f32 {
             let mut peak = 0f32;
             self.mixer.render(9_600, |i, f| {
@@ -390,8 +362,6 @@ mod tests {
         }
     }
 
-    /// Runs a sine through `Reader` with a producer whose real clock may differ
-    /// from its nominal one. Returns the output and the reader.
     fn run_reader(actual: f64, nominal: u32, out: u32, seconds: f64) -> (Vec<f32>, Reader) {
         let (mut tx, rx) = RingBuffer::new(nominal as usize);
         let mut reader = Reader::new(rx, nominal, out);
@@ -399,7 +369,6 @@ mod tests {
         let block = 480;
         for b in 0..(seconds * out as f64 / block as f64) as u64 {
             let now = (b + 1) as f64 * block as f64 / out as f64;
-            // The input device also delivers whole blocks.
             while (produced + 512) as f64 <= now * actual {
                 for _ in 0..512 {
                     let v = (produced as f64 * 1000.0 / nominal as f64 * TAU).sin() as f32 * 0.5;
@@ -428,7 +397,6 @@ mod tests {
     fn resampling_keeps_a_sine_clean() {
         for rate in [16_000, 44_100, 48_000, 96_000] {
             let (out, _) = run_reader(rate as f64, rate, 48_000, 4.0);
-            // Short windows, so the tiny pitch correction does not count as noise.
             let tail = &out[out.len() - 4_800..];
             for window in tail.chunks(480) {
                 let (mut s, mut c) = (0f64, 0f64);

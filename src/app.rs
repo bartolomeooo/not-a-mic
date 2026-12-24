@@ -23,7 +23,6 @@ pub struct App {
     devices: Vec<DeviceInfo>,
     device_updates: Receiver<Vec<DeviceInfo>>,
     scanned: bool,
-    /// Displayed meter levels, by source id. `None` is the master.
     levels: HashMap<Option<u64>, f32>,
     message: Option<String>,
 }
@@ -35,7 +34,6 @@ impl App {
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         cc.egui_ctx.set_visuals(visuals);
 
-        // Listing devices can take a while, so it never runs on the UI thread.
         let (tx, device_updates) = channel();
         std::thread::spawn(move || {
             let host = host();
@@ -93,7 +91,6 @@ impl App {
         self.last_save = Instant::now();
     }
 
-    /// Falls smoothly after a peak, like a hardware meter.
     fn level(&mut self, key: Option<u64>, peak: f32, dt: f32) -> f32 {
         let db = 20.0 * peak.max(1e-6).log10();
         let shown = self.levels.entry(key).or_insert(-60.0);
@@ -345,8 +342,6 @@ impl App {
     }
 }
 
-/// On macOS a device that also records gives its input, not what it plays. On
-/// Linux, system audio is already listed among the inputs, as "Monitor of ...".
 fn can_capture(d: &DeviceInfo) -> bool {
     let unsupported = cfg!(target_os = "linux") || (cfg!(target_os = "macos") && d.input);
     d.output && !unsupported && !platform::is_virtual_output(&d.device.name)
@@ -402,7 +397,6 @@ fn toggle(text: &str, on: bool, color: Color32) -> Button<'_> {
     }
 }
 
-/// Returns whether the value changed. -60 dB means silence.
 fn gain_slider(ui: &mut Ui, db: &mut f32, max: f32) -> bool {
     ui.spacing_mut().slider_width = 100.0;
     let slider = Slider::new(db, -60.0..=max)
