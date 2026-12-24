@@ -23,5 +23,5 @@ body:
   - type: textarea
     attributes:
       label: Devices
-      description: Output of `cargo run -- --list-devices`. Remove device names you do not want to share.
+      description: Output of `not-a-mic --list-devices`, or `cargo run -- --list-devices` from the source code. Remove device names you do not want to share.
       render: text

@@ -2,10 +2,12 @@
 
 # Not a Mic
 
+[![CI](https://github.com/bartolomeooo/not-a-mic/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bartolomeooo/not-a-mic/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/bartolomeooo/not-a-mic)](https://github.com/bartolomeooo/not-a-mic/releases/latest)
+
 A virtual microphone that carries whatever you put into it. Mix your real
 microphones with the sound of single apps, such as Spotify, or of the whole
-computer, then choose **Not a Mic** as the
-microphone in Zoom, Discord, OBS or any other app.
+computer, then choose **Not a Mic** as the microphone in Zoom, Discord, OBS or any other app.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -33,26 +35,28 @@ virtual microphone. Other apps see it as an ordinary microphone.
 Single apps can be added on macOS only for now. The sound of the whole computer
 needs macOS 14.6 or newer; on Linux it is the microphone called "Monitor of ...".
 
-## Run it
+## Install
 
-1. Install [Rust](https://rustup.rs): 1.87 or newer, or 1.88 on Linux.
-2. On Debian or Ubuntu, also run `sudo apt install libasound2-dev pkg-config pulseaudio-utils`.
-   On macOS, run `xcode-select --install` if you do not have the command line tools.
-3. In the project folder, start the app:
+**macOS and Linux**
 
-   ```sh
-   cargo run --release
-   ```
+```sh
+curl -fsSL https://raw.githubusercontent.com/bartolomeooo/not-a-mic/main/install.sh | sh
+```
 
-   On macOS, build the app bundle instead, so that macOS asks for microphone access
-   in the app's own name:
+**Windows**, in PowerShell. Install [VB-CABLE](https://vb-audio.com/Cable/) too.
 
-   ```sh
-   ./scripts/bundle-macos.sh
-   open "dist/Not a Mic.app"
-   ```
+```powershell
+irm https://raw.githubusercontent.com/bartolomeooo/not-a-mic/main/install.ps1 | iex
+```
 
-4. If the app says "One step left", follow it. On macOS, click **Add microphone**.
+If the app says "One step left", follow it. On macOS, click **Add microphone**.
+
+The app looks for a new version once a day and offers it at the top of the window.
+Checking contacts GitHub and sends nothing about you or your sound.
+
+You can also download the files from [Releases](../../releases/latest). The app has
+no paid Apple or Microsoft signature yet, so your system warns about a file
+downloaded with a browser. The commands above check the file's checksum instead.
 
 ## Try it
 
@@ -67,10 +71,39 @@ Security > Screen & System Audio Recording.
 
 To hear the mix yourself, pick your headphones next to **Listen**.
 
-If something does not work, include the output of `cargo run -- --list-devices` in
-your [bug report](../../issues/new/choose).
+If something does not work, please open a [bug report](../../issues/new/choose).
 
-To remove the microphone from your system, run `cargo run -- --uninstall-mic`.
+## Build it yourself
+
+1. Install [Rust](https://rustup.rs). It picks the right version for this project
+   on its own.
+2. On Debian or Ubuntu, also run `sudo apt install libasound2-dev pkg-config pulseaudio-utils`.
+   On macOS, run `xcode-select --install` if you do not have the command line tools.
+3. In the project folder:
+
+   ```sh
+   cargo run --release
+   ```
+
+   On macOS, build the app bundle instead, so that macOS asks for permissions in the
+   app's own name:
+
+   ```sh
+   ./scripts/bundle-macos.sh
+   open "dist/Not a Mic.app"
+   ```
+
+4. Check that everything passes with `./scripts/check.sh`.
+
+## Remove it
+
+Remove the microphone first, then delete the app:
+
+| System | Remove the microphone | Delete |
+|--------|-----------------------|--------|
+| macOS | `"/Applications/Not a Mic.app/Contents/MacOS/not-a-mic" --uninstall-mic` | `/Applications/Not a Mic.app` |
+| Linux | `~/.local/bin/not-a-mic --uninstall-mic` | `~/.local/bin/not-a-mic` |
+| Windows | Uninstall VB-CABLE in the settings | `%LOCALAPPDATA%\Programs\Not a Mic` |
 
 ## Contribute
 
@@ -80,9 +113,10 @@ code, start here:
 - [CONTRIBUTING.md](CONTRIBUTING.md): tests, rules and ideas for a first change
 - [src/README.md](src/README.md): how the code is organized
 - [driver/README.md](driver/README.md): the macOS driver
+- [docs/releasing.md](docs/releasing.md): how a new version reaches people
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). The macOS driver is based on
-[BlackHole](https://github.com/ExistentialAudio/BlackHole) (GPL-3.0), the font is
-[Inter](https://github.com/rsms/inter) ([OFL](assets/Inter-LICENSE.txt)).
+[GPL-3.0-or-later](LICENSE), because the macOS driver built into the app is
+[BlackHole](https://github.com/ExistentialAudio/BlackHole), which requires it. The
+font is [Inter](https://github.com/rsms/inter) ([OFL](assets/Inter-LICENSE.txt)).
