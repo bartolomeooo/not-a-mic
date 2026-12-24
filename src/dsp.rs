@@ -1,10 +1,15 @@
 use rtrb::{Consumer, Producer};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU32, AtomicUsize,
+    Ordering::{Acquire, Relaxed, Release},
+};
 
 pub type Frame = [f32; 2];
 
 pub const MAX_CHANNELS: usize = 32;
+pub const WAVEFORM_PEAKS_PER_SECOND: u32 = 100;
+const WAVEFORM_PEAKS: usize = 600;
 const LIMITER_CEILING: f32 = 0.97;
 
 #[derive(Default)]
@@ -36,6 +41,38 @@ impl Meter {
     }
 }
 
+pub struct Waveform {
+    peaks: [AtomicF32; WAVEFORM_PEAKS],
+    written: AtomicUsize,
+}
+
+impl Default for Waveform {
+    fn default() -> Self {
+        Self { peaks: std::array::from_fn(|_| AtomicF32::default()), written: AtomicUsize::new(0) }
+    }
+}
+
+impl Waveform {
+    pub fn push(&self, peak: f32) {
+        let index = self.written.load(Relaxed);
+        self.peaks[index % WAVEFORM_PEAKS].set(peak);
+        self.written.store(index + 1, Release);
+    }
+
+    pub fn bars(&self, count: usize, peaks_per_bar: usize) -> Vec<f32> {
+        let count = count.min(WAVEFORM_PEAKS / peaks_per_bar - 1);
+        let last_bar = self.written.load(Acquire) / peaks_per_bar;
+        (0..count)
+            .map(|i| {
+                let Some(bar) = (last_bar + i).checked_sub(count) else { return 0.0 };
+                (0..peaks_per_bar)
+                    .map(|j| self.peaks[(bar * peaks_per_bar + j) % WAVEFORM_PEAKS].get())
+                    .fold(0.0, f32::max)
+            })
+            .collect()
+    }
+}
+
 pub fn volume_to_gain(volume: f32) -> f32 {
     volume * volume
 }
@@ -63,6 +100,7 @@ impl Default for ChannelParams {
 pub struct MasterParams {
     pub mute: AtomicBool,
     pub meter: Meter,
+    pub waveform: Waveform,
     pub monitor_gain: AtomicF32,
 }
 
@@ -71,6 +109,7 @@ impl Default for MasterParams {
         Self {
             mute: AtomicBool::new(false),
             meter: Meter::default(),
+            waveform: Waveform::default(),
             monitor_gain: AtomicF32::new(1.0),
         }
     }
@@ -212,6 +251,9 @@ pub struct Mixer {
     master: Arc<MasterParams>,
     master_level: f32,
     limiter: f32,
+    wave_peak: f32,
+    wave_frames: u32,
+    frames_per_peak: u32,
     limiter_release: f32,
     smoothing: f32,
 }
@@ -232,6 +274,9 @@ impl Mixer {
             master,
             master_level: 0.0,
             limiter: 1.0,
+            wave_peak: 0.0,
+            wave_frames: 0,
+            frames_per_peak: out_rate / WAVEFORM_PEAKS_PER_SECOND,
             limiter_release: coefficient(0.1),
             smoothing: coefficient(0.005),
         }
@@ -310,7 +355,15 @@ impl Mixer {
             }
             out = out.map(|s| s * self.limiter);
 
-            peak = peak.max(out[0].abs()).max(out[1].abs());
+            let level = out[0].abs().max(out[1].abs());
+            peak = peak.max(level);
+            self.wave_peak = self.wave_peak.max(level);
+            self.wave_frames += 1;
+            if self.wave_frames >= self.frames_per_peak {
+                self.master.waveform.push(self.wave_peak);
+                self.wave_peak = 0.0;
+                self.wave_frames = 0;
+            }
             if let Some(monitor) = &mut self.monitor {
                 let _ = monitor.push(out);
             }
@@ -473,6 +526,31 @@ mod tests {
         let mut peak = 0f32;
         r.mixer.render(48_000, |_, f| peak = peak.max(f[0].abs()));
         assert!(peak <= LIMITER_CEILING + 1e-4 && peak > 0.9, "{peak}");
+    }
+
+    #[test]
+    fn waveform_shows_the_latest_output() {
+        let mut r = rig();
+        let tone = r.add_tone(1);
+        r.mixer.render(48_000, |_, _| {});
+        tone.mute.store(true, Relaxed);
+        r.mixer.render(24_000, |_, _| {});
+        let bars = r.master.waveform.bars(50, 2);
+        assert_eq!(bars.len(), 50);
+        assert!(bars[..24].iter().all(|b| (b - 0.25).abs() < 0.01), "{bars:?}");
+        assert!(bars[30..].iter().all(|b| *b < 0.001), "{bars:?}");
+    }
+
+    #[test]
+    fn waveform_starts_empty_and_wraps() {
+        let waveform = Waveform::default();
+        assert_eq!(waveform.bars(4, 2), [0.0; 4]);
+        for i in 0..WAVEFORM_PEAKS * 2 + 3 {
+            waveform.push(i as f32);
+        }
+        let last = (WAVEFORM_PEAKS * 2 + 1) as f32;
+        assert_eq!(waveform.bars(2, 2), [last - 2.0, last]);
+        assert_eq!(waveform.bars(10_000, 2).len(), WAVEFORM_PEAKS / 2 - 1);
     }
 
     #[test]

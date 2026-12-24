@@ -1,6 +1,7 @@
 use super::theme::{Palette, bold, icons};
+use crate::dsp::Waveform;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, StrokeKind,
+    self, Align2, Button, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, StrokeKind,
     TextureHandle, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
@@ -53,6 +54,49 @@ pub fn picture_button(ui: &mut Ui, p: Palette, picture: &TextureHandle, off: boo
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+pub fn toggle(ui: &mut Ui, p: Palette, text: &str, on: &mut bool) -> Response {
+    let (fill, ink) = if *on { (p.accent, p.on_color) } else { (p.control, p.weak) };
+    let label = egui::RichText::new(text).font(bold(12.0)).color(ink);
+    ui.spacing_mut().button_padding = vec2(9.0, 4.0);
+    let button = Button::new(label).fill(fill).min_size(vec2(0.0, 24.0));
+    let response = ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 24.0;
+        ui.add(button)
+    });
+    let response = response.inner;
+    if response.clicked() {
+        *on = !*on;
+    }
+    let state = *on;
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, state, text));
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+pub fn reading(ui: &mut Ui, text: String, width: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    let font = egui::FontId::proportional(12.0);
+    ui.painter().text(rect.right_center(), Align2::RIGHT_CENTER, text, font, color);
+}
+
+pub fn decibels(db: f32) -> String {
+    if db <= SILENCE_DB { "-\u{221E} dB".into() } else { format!("{db:.0} dB") }
+}
+
+pub fn waveform(ui: &mut Ui, p: Palette, source: &Waveform, color: Color32) {
+    const HEIGHT: f32 = 48.0;
+    const PITCH: f32 = 3.0;
+    const PEAKS_PER_BAR: usize = 2;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+    let bars = source.bars((rect.width() / PITCH) as usize, PEAKS_PER_BAR);
+    let start = rect.right() - bars.len() as f32 * PITCH;
+    for (i, peak) in bars.into_iter().enumerate() {
+        let height = (peak.sqrt() * HEIGHT).max(2.0);
+        let center = pos2(start + (i as f32 + 0.5) * PITCH, rect.center().y);
+        let color = if height > 2.0 { color } else { p.control };
+        ui.painter().rect_filled(Rect::from_center_size(center, vec2(2.0, height)), 1.0, color);
+    }
+}
+
 pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
     egui::Frame::new()
         .fill(color.gamma_multiply(0.16))
@@ -61,8 +105,8 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
         .show(ui, |ui| ui.label(egui::RichText::new(text).font(bold(12.0)).color(color)));
 }
 
-pub fn meter(ui: &mut Ui, p: Palette, db: f32, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+pub fn meter(ui: &mut Ui, p: Palette, db: f32, color: Color32, width: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
     paint_level(ui, p, rect, db, color);
 }
 

@@ -33,7 +33,7 @@ its target. After a dropout it aims for a larger buffer, up to 150 ms.
 Audio callbacks must finish within a few milliseconds, so they never allocate, free,
 lock or do I/O:
 
-- Settings and meters are atomics, in `ChannelParams` and `MasterParams`.
+- Settings, meters and the waveform are atomics, in `ChannelParams` and `MasterParams`.
 - Adding and removing sources goes through a queue of `Command`.
 - Removed objects return through a queue of `Trash` and are freed by the UI thread.
 

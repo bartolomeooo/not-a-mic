@@ -7,7 +7,7 @@ microphone in Zoom, Discord, OBS or any other app.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" width="460" alt="The Not a Mic window with two sources">
+  <img src="docs/screenshot-light.png" width="460" alt="The Not a Mic window with three sources">
 </picture>
 
 ## How it works

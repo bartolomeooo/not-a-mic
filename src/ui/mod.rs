@@ -16,8 +16,13 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use theme::{Palette, bold, icons, palette, with_icon};
-use widgets::{badge, card, meter, picture_button, round_button, to_db, volume};
+use widgets::{
+    badge, card, decibels, meter, picture_button, reading, round_button, to_db, toggle, volume,
+    waveform,
+};
 
+const READING_WIDTH: f32 = 44.0;
+const PERCENT_WIDTH: f32 = 36.0;
 const ICON_PIXELS: usize = 80;
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -135,7 +140,12 @@ impl App {
                 });
             });
             ui.add_space(4.0);
-            meter(ui, p, db, if muted { p.weak } else { p.accent });
+            let color = if muted { p.weak } else { p.accent };
+            waveform(ui, p, &self.engine.master.waveform, color);
+            ui.horizontal(|ui| {
+                meter(ui, p, db, color, ui.available_width() - READING_WIDTH - 8.0);
+                reading(ui, decibels(db), READING_WIDTH, p.weak);
+            });
             if let Some(e) = self.engine.mic_error() {
                 ui.colored_label(p.danger, e);
             }
@@ -243,14 +253,13 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.set_height(24.0);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                remove = source_menu(ui, c);
-                                ui.label(
-                                    RichText::new(format!("{:.0}%", c.volume * 100.0))
-                                        .color(p.weak),
-                                );
-                                if c.solo {
-                                    badge(ui, "Solo", p.accent);
-                                }
+                                let trash = RichText::new(icon::TRASH).font(icons(16.0));
+                                let trash = Button::new(trash.color(p.weak)).frame(false);
+                                remove = ui.add(trash).on_hover_text("Remove").clicked();
+                                toggle(ui, p, "Mono", &mut c.mono)
+                                    .on_hover_text("Play both channels in the middle");
+                                toggle(ui, p, "Solo", &mut c.solo)
+                                    .on_hover_text("Send only soloed sources");
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     let name = RichText::new(&c.device.name).font(bold(14.0));
                                     ui.add(egui::Label::new(name).truncate());
@@ -261,8 +270,14 @@ impl App {
                             ui.label(RichText::new(e).color(p.danger));
                         } else {
                             let color = if heard { p.accent } else { p.weak };
-                            let width = ui.available_width();
-                            volume(ui, p, &c.device.name, &mut c.volume, db, color, width);
+                            ui.horizontal(|ui| {
+                                let readings = PERCENT_WIDTH + READING_WIDTH + 16.0;
+                                let width = ui.available_width() - readings;
+                                volume(ui, p, &c.device.name, &mut c.volume, db, color, width);
+                                let percent = format!("{:.0}%", c.volume * 100.0);
+                                reading(ui, percent, PERCENT_WIDTH, p.weak);
+                                reading(ui, decibels(db), READING_WIDTH, p.text);
+                            });
                         }
                     });
                 });
@@ -416,20 +431,6 @@ impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.save_if_changed();
     }
-}
-
-fn source_menu(ui: &mut Ui, c: &mut SourceConfig) -> bool {
-    let mut remove = false;
-    ui.menu_button(RichText::new(icon::DOTS_THREE).font(icons(18.0)), |ui| {
-        ui.checkbox(&mut c.solo, "Solo").on_hover_text("Send only soloed sources");
-        ui.checkbox(&mut c.mono, "Mono").on_hover_text("Play both channels in the middle");
-        ui.separator();
-        if ui.button(with_icon(icon::TRASH, "Remove")).clicked() {
-            remove = true;
-            ui.close();
-        }
-    });
-    remove
 }
 
 fn can_capture(d: &DeviceInfo) -> bool {

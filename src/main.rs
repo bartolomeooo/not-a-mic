@@ -51,7 +51,7 @@ fn run_window(config: Config, path: PathBuf) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Not a Mic")
-            .with_inner_size([460.0, 620.0])
+            .with_inner_size([460.0, 680.0])
             .with_min_inner_size([400.0, 420.0]),
         ..Default::default()
     };
