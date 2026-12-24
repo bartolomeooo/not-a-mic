@@ -6,6 +6,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::any::Any;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,6 +27,12 @@ pub struct DeviceInfo {
 pub struct AppInfo {
     pub device: DeviceRef,
     pub processes: Vec<u32>,
+    pub bundle: PathBuf,
+}
+
+pub struct Icon {
+    pub size: usize,
+    pub rgba: Vec<u8>,
 }
 
 pub struct Snapshot {

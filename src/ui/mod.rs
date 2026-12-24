@@ -7,7 +7,8 @@ use crate::dsp::volume_to_gain;
 use crate::engine::Engine;
 use crate::platform;
 use eframe::egui::{
-    self, Align, Button, ComboBox, Context, Layout, Margin, RichText, ScrollArea, Ui, vec2,
+    self, Align, Button, ColorImage, ComboBox, Context, Layout, Margin, RichText, ScrollArea,
+    TextureHandle, TextureOptions, Ui, vec2,
 };
 use egui_phosphor::regular as icon;
 use std::collections::HashMap;
@@ -15,8 +16,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use theme::{Palette, bold, icons, palette, with_icon};
-use widgets::{badge, card, meter, round_button, to_db, volume};
+use widgets::{badge, card, meter, picture_button, round_button, to_db, volume};
 
+const ICON_PIXELS: usize = 80;
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
 
 pub struct App {
@@ -28,6 +30,7 @@ pub struct App {
     scan: Option<Snapshot>,
     install: Option<Receiver<anyhow::Result<()>>>,
     levels: HashMap<Option<u64>, f32>,
+    icons: HashMap<String, Option<TextureHandle>>,
     message: Option<String>,
 }
 
@@ -43,6 +46,7 @@ impl App {
             scan: None,
             install: None,
             levels: HashMap::new(),
+            icons: HashMap::new(),
             message: None,
         }
     }
@@ -51,11 +55,23 @@ impl App {
         self.message = result.err().map(|e| format!("{e:#}"));
     }
 
-    fn poll(&mut self) {
+    fn load_icons(&mut self, ctx: &Context) {
+        for app in self.scan.iter().flat_map(|s| &s.apps) {
+            self.icons.entry(app.device.id.clone()).or_insert_with(|| {
+                let icon = platform::app_icon(&app.bundle, ICON_PIXELS)?;
+                let size = [icon.size, icon.size];
+                let image = ColorImage::from_rgba_premultiplied(size, &icon.rgba);
+                Some(ctx.load_texture(&app.device.id, image, TextureOptions::LINEAR))
+            });
+        }
+    }
+
+    fn poll(&mut self, ctx: &Context) {
         self.engine.collect_trash();
         if let Some(scan) = self.scans.try_iter().last() {
             self.engine.tick(&scan);
             self.scan = Some(scan);
+            self.load_icons(ctx);
         }
         if let Some(result) = self.install.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.install = None;
@@ -191,6 +207,8 @@ impl App {
         let id = source.id();
         let peak = source.params.meter.take() * volume_to_gain(source.config.volume);
         let db = self.level(Some(id), peak, dt);
+        let device_id = &self.engine.sources[i].config.device.id;
+        let picture = self.icons.get(device_id).cloned().flatten();
         let source = &mut self.engine.sources[i];
         let error = source.error();
         let before = source.config.clone();
@@ -214,7 +232,11 @@ impl App {
                         (p.control, p.text)
                     };
                     let hint = if c.mute { "Unmute" } else { "Mute" };
-                    if round_button(ui, symbol, 40.0, fill, ink).on_hover_text(hint).clicked() {
+                    let button = match &picture {
+                        Some(picture) => picture_button(ui, p, picture, c.mute),
+                        None => round_button(ui, symbol, 40.0, fill, ink),
+                    };
+                    if button.on_hover_text(hint).clicked() {
                         c.mute = !c.mute;
                     }
                     ui.vertical(|ui| {
@@ -257,50 +279,60 @@ impl App {
         let label = with_icon(icon::PLUS, "Add source");
         ui.menu_button(label, |ui| {
             ui.set_min_width(260.0);
-            let devices = self.scan.as_ref().map_or(&[][..], |s| &s.devices);
-            let sources = &self.engine.sources;
-            let mut section =
-                |ui: &mut Ui, title: &str, symbol: &str, kind, items: Vec<DeviceRef>| {
-                    let items: Vec<_> = items
-                        .into_iter()
-                        .filter(|d| {
-                            !sources
-                                .iter()
-                                .any(|s| s.config.kind == kind && s.config.device.id == d.id)
-                        })
-                        .collect();
-                    if items.is_empty() {
-                        return;
-                    }
-                    ui.label(RichText::new(title).small().color(p.weak));
-                    for device in items {
-                        let text = with_icon(symbol, &device.name);
-                        if ui.add(Button::new(text).frame_when_inactive(false)).clicked() {
-                            add = Some((kind, device));
-                            ui.close();
+            ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
+                let devices = self.scan.as_ref().map_or(&[][..], |s| &s.devices);
+                let sources = &self.engine.sources;
+                let icons = &self.icons;
+                let mut section =
+                    |ui: &mut Ui, title: &str, symbol: &str, kind, items: Vec<DeviceRef>| {
+                        let items: Vec<_> = items
+                            .into_iter()
+                            .filter(|d| {
+                                !sources
+                                    .iter()
+                                    .any(|s| s.config.kind == kind && s.config.device.id == d.id)
+                            })
+                            .collect();
+                        if items.is_empty() {
+                            return;
                         }
-                    }
-                    ui.add_space(6.0);
+                        ui.label(RichText::new(title).small().color(p.weak));
+                        for device in items {
+                            let button = match icons.get(&device.id).and_then(Option::as_ref) {
+                                Some(picture) => Button::image_and_text(
+                                    (picture.id(), vec2(20.0, 20.0)),
+                                    &device.name,
+                                ),
+                                None => Button::new(with_icon(symbol, &device.name)),
+                            };
+                            if ui.add(button.frame_when_inactive(false)).clicked() {
+                                add = Some((kind, device));
+                                ui.close();
+                            }
+                        }
+                        ui.add_space(6.0);
+                    };
+                let pick = |wanted: fn(&DeviceInfo) -> bool| -> Vec<DeviceRef> {
+                    devices
+                        .iter()
+                        .filter(|d| wanted(d) && !platform::is_own_device(&d.device.name))
+                        .map(|d| d.device.clone())
+                        .collect()
                 };
-            let pick = |wanted: fn(&DeviceInfo) -> bool| -> Vec<DeviceRef> {
-                devices
-                    .iter()
-                    .filter(|d| wanted(d) && !platform::is_own_device(&d.device.name))
-                    .map(|d| d.device.clone())
-                    .collect()
-            };
-            section(ui, "Microphones", icon::MICROPHONE, SourceKind::Input, pick(|d| d.input));
-            let apps = self.scan.iter().flat_map(|s| &s.apps).map(|a| a.device.clone()).collect();
-            section(ui, "Apps", icon::APP_WINDOW, SourceKind::App, apps);
-            section(
-                ui,
-                "Everything playing on",
-                icon::SPEAKER_HIGH,
-                SourceKind::SystemAudio,
-                pick(can_capture),
-            );
-            let tone = DeviceRef { id: "tone".into(), name: "Test tone".into() };
-            section(ui, "Try it out", icon::WAVE_SINE, SourceKind::TestTone, vec![tone]);
+                section(ui, "Microphones", icon::MICROPHONE, SourceKind::Input, pick(|d| d.input));
+                let apps =
+                    self.scan.iter().flat_map(|s| &s.apps).map(|a| a.device.clone()).collect();
+                section(ui, "Apps", icon::APP_WINDOW, SourceKind::App, apps);
+                section(
+                    ui,
+                    "Everything playing on",
+                    icon::SPEAKER_HIGH,
+                    SourceKind::SystemAudio,
+                    pick(can_capture),
+                );
+                let tone = DeviceRef { id: "tone".into(), name: "Test tone".into() };
+                section(ui, "Try it out", icon::WAVE_SINE, SourceKind::TestTone, vec![tone]);
+            });
         });
         if let Some((kind, device)) = add {
             let result = self.engine.add_source(SourceConfig::new(kind, device));
@@ -352,7 +384,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
-        self.poll();
+        self.poll(ctx);
         let p = palette(ctx);
         let dt = ctx.input(|i| i.stable_dt).min(0.2);
 

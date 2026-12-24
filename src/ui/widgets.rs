@@ -1,7 +1,7 @@
 use super::theme::{Palette, bold, icons};
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, Ui, WidgetInfo,
-    WidgetType, pos2, vec2,
+    self, Align2, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, StrokeKind,
+    TextureHandle, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 pub const MAX_VOLUME: f32 = 2.0;
@@ -27,6 +27,29 @@ pub fn round_button(ui: &mut Ui, icon: &str, size: f32, fill: Color32, ink: Colo
     }
     let font = icons(size * 0.48);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, font, ink);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+pub fn picture_button(ui: &mut Ui, p: Palette, picture: &TextureHandle, off: bool) -> Response {
+    const SIZE: f32 = 40.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(SIZE, SIZE), Sense::click());
+    let strength = match (off, response.hovered()) {
+        (true, _) => 0.35,
+        (false, true) => 0.85,
+        (false, false) => 1.0,
+    };
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let tint = Color32::WHITE.gamma_multiply(strength);
+    ui.painter().image(picture.id(), rect, whole, tint);
+    if off {
+        let center = rect.right_bottom() - vec2(9.0, 9.0);
+        ui.painter().circle(center, 10.0, p.danger, (2.0, p.card));
+        let icon = egui_phosphor::regular::SPEAKER_SLASH;
+        ui.painter().text(center, Align2::CENTER_CENTER, icon, icons(12.0), p.on_color);
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect, 10.0, (1.5, p.text), StrokeKind::Outside);
+    }
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 

@@ -1,5 +1,5 @@
 use super::device::{DeviceIo, SYSTEM, device_rate, number, objects};
-use super::is_own_device;
+use super::{APP_DEVICE_PREFIX, is_own_device};
 use crate::audio::{AppInfo, Health, OpenStream};
 use crate::config::DeviceRef;
 use crate::dsp::Frame;
@@ -28,34 +28,42 @@ unsafe extern "C" {
 }
 
 pub fn list_apps() -> Vec<AppInfo> {
-    let mut apps = BTreeMap::<String, Vec<u32>>::new();
+    let mut apps = BTreeMap::<String, AppInfo>::new();
     for process in objects(SYSTEM, kAudioHardwarePropertyProcessObjectList) {
         let Some(pid) = number::<c_int>(process, kAudioProcessPropertyPID) else { continue };
-        if pid == std::process::id() as c_int {
+        let Some(bundle) = app_of(pid) else { continue };
+        let Some(name) = bundle.file_stem().and_then(|n| n.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        if is_own_device(&name) {
             continue;
         }
-        if let Some(name) = app_of(pid).filter(|n| !is_own_device(n)) {
-            apps.entry(name).or_default().push(process);
-        }
+        let app = apps.entry(name).or_insert_with_key(|name| AppInfo {
+            device: DeviceRef { id: format!("app:{name}"), name: name.clone() },
+            processes: Vec::new(),
+            bundle,
+        });
+        app.processes.push(process);
     }
-    apps.into_iter()
-        .map(|(name, mut processes)| {
-            processes.sort_unstable();
-            AppInfo { device: DeviceRef { id: format!("app:{name}"), name }, processes }
-        })
-        .collect()
+    let mut apps: Vec<_> = apps.into_values().collect();
+    apps.iter_mut().for_each(|app| app.processes.sort_unstable());
+    apps
 }
 
-fn app_of(pid: c_int) -> Option<String> {
+fn app_of(pid: c_int) -> Option<PathBuf> {
+    if pid == std::process::id() as c_int {
+        return None;
+    }
     let path = process_path(pid)?;
-    app_name(&path).or_else(|| app_name(&process_path(responsible_process(pid)?)?))
+    app_bundle(&path).or_else(|| app_bundle(&process_path(responsible_process(pid)?)?))
 }
 
-fn app_name(path: &Path) -> Option<String> {
+fn app_bundle(path: &Path) -> Option<PathBuf> {
     if path.starts_with(SYSTEM_SERVICES) {
         return None;
     }
-    path.iter().find_map(|part| Some(part.to_str()?.strip_suffix(".app")?.to_owned()))
+    let outermost = path.ancestors().filter(|p| p.extension().is_some_and(|e| e == "app")).last();
+    outermost.map(Path::to_owned)
 }
 
 fn process_path(pid: c_int) -> Option<PathBuf> {
@@ -106,7 +114,7 @@ pub fn record_app(
             CATapDescription::alloc(),
             &NSArray::from_retained_slice(&processes),
         );
-        description.setName(&NSString::from_str(&format!("Not a Mic: {name}")));
+        description.setName(&NSString::from_str(&format!("{APP_DEVICE_PREFIX}{name}")));
         description.setPrivate(true);
         description
     };
@@ -158,7 +166,7 @@ fn aggregate_settings(
     let yes = || object(NSNumber::new_bool(true));
     let tap = dictionary(vec![("uid", object(tap_uid.retain())), ("drift", yes())]);
     dictionary(vec![
-        ("name", object(NSString::from_str(&format!("Not a Mic: {name}")))),
+        ("name", object(NSString::from_str(&format!("{APP_DEVICE_PREFIX}{name}")))),
         ("uid", object(NSString::from_str(&format!("io.github.not-a-mic.tap.{tap_uid}")))),
         ("private", yes()),
         ("taps", object(NSArray::from_retained_slice(&[tap]))),
@@ -171,12 +179,13 @@ mod tests {
 
     #[test]
     fn helpers_belong_to_their_app() {
-        let name = |path: &str| app_name(Path::new(path));
-        assert_eq!(name("/Applications/Spotify.app/Contents/MacOS/Spotify").unwrap(), "Spotify");
+        let bundle = |path: &str| app_bundle(Path::new(path));
+        let spotify = bundle("/Applications/Spotify.app/Contents/MacOS/Spotify").unwrap();
+        assert_eq!(spotify, Path::new("/Applications/Spotify.app"));
         let helper = "/Applications/Google Chrome.app/Contents/Helpers/Helper.app/Contents/MacOS/H";
-        assert_eq!(name(helper).unwrap(), "Google Chrome");
-        assert_eq!(name("/System/Library/CoreServices/Siri.app/Contents/MacOS/Siri"), None);
-        assert_eq!(name("/usr/bin/afplay"), None);
+        assert_eq!(bundle(helper).unwrap(), Path::new("/Applications/Google Chrome.app"));
+        assert_eq!(bundle("/System/Library/CoreServices/Siri.app/Contents/MacOS/Siri"), None);
+        assert_eq!(bundle("/usr/bin/afplay"), None);
     }
 
     #[test]
@@ -217,6 +226,7 @@ mod tests {
         let app = AppInfo {
             device: DeviceRef { id: "app:afplay".into(), name: "afplay".into() },
             processes: vec![process],
+            bundle: PathBuf::new(),
         };
         let (stream, mut rx) = record_app(&app, |_| {}).unwrap();
         let mut heard = Vec::new();

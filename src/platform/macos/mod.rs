@@ -1,7 +1,9 @@
 mod apps;
 mod device;
+mod icon;
 
 pub use apps::{list_apps, record_app};
+pub use icon::app_icon;
 
 use super::Setup;
 use crate::audio::{DeviceInfo, Health, OpenStream, Render, write_frame};
@@ -12,6 +14,8 @@ use std::path::Path;
 use std::process::Command;
 
 pub const MIC_NAME: &str = "Not a Mic";
+const APP_DEVICE_PREFIX: &str = "Not a Mic: ";
+const SYSTEM_AUDIO_DEVICE_PREFIX: &str = "Cpal loopback aggregate";
 const PLAYBACK_UID: &str = "NotAMic_2_UID";
 const INSTALLED_DRIVER: &str = "/Library/Audio/Plug-Ins/HAL/NotAMic.driver";
 
@@ -42,6 +46,8 @@ const DRIVER_FILES: [(&str, &[u8]); 3] = [
 
 pub fn is_own_device(name: &str) -> bool {
     name == MIC_NAME
+        || name.starts_with(APP_DEVICE_PREFIX)
+        || name.starts_with(SYSTEM_AUDIO_DEVICE_PREFIX)
 }
 
 pub fn prepare_mic() -> Result<()> {
@@ -126,6 +132,14 @@ pub fn open_mic(_: &cpal::Host, make_render: impl FnOnce(u32) -> Render) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_devices_are_hidden() {
+        assert!(is_own_device("Not a Mic"));
+        assert!(is_own_device("Not a Mic: Spotify"));
+        assert!(is_own_device("Cpal loopback aggregate 12.0"));
+        assert!(!is_own_device("MacBook Pro Microphone"));
+    }
 
     #[test]
     fn embedded_driver_has_a_valid_signature() {

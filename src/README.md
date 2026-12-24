@@ -60,8 +60,9 @@ Create a file in `platform/` with the functions listed in `platform/mod.rs`:
 | `open_mic` | Starts playing the mix into it |
 | `list_apps` | Apps that use audio, each with its processes |
 | `record_app` | Records only those processes |
+| `app_icon` | The app's icon as pixels |
 
-`no_apps.rs` stands in for the last two where they are not written yet.
+`no_apps.rs` stands in for the last three where they are not written yet.
 
 ## Recording one app
 

@@ -12,8 +12,8 @@ mod system;
 mod no_apps;
 
 pub use system::{
-    MIC_NAME, SETUP, install_mic, is_own_device, list_apps, mic_present, open_mic, prepare_mic,
-    record_app, uninstall_mic,
+    MIC_NAME, SETUP, app_icon, install_mic, is_own_device, list_apps, mic_present, open_mic,
+    prepare_mic, record_app, uninstall_mic,
 };
 
 pub struct Setup {
