@@ -15,8 +15,8 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "Commit or stash your changes first." >&2
   exit 1
 fi
-git fetch origin main
-git switch -c "release-$next" origin/main
+git fetch origin master
+git switch -c "release-$next" origin/master
 sed "s/^version = \"$current\"/version = \"$next\"/" Cargo.toml > Cargo.toml.new
 mv Cargo.toml.new Cargo.toml
 cargo update --package not-a-mic

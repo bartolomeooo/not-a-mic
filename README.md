@@ -2,7 +2,7 @@
 
 # Not a Mic
 
-[![CI](https://github.com/bartolomeooo/not-a-mic/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bartolomeooo/not-a-mic/actions/workflows/ci.yml)
+[![CI](https://github.com/bartolomeooo/not-a-mic/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/bartolomeooo/not-a-mic/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/bartolomeooo/not-a-mic)](https://github.com/bartolomeooo/not-a-mic/releases/latest)
 
 A virtual microphone that carries whatever you put into it. Mix your real
@@ -40,13 +40,13 @@ needs macOS 14.6 or newer; on Linux it is the microphone called "Monitor of ..."
 **macOS and Linux**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/bartolomeooo/not-a-mic/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/bartolomeooo/not-a-mic/master/install.sh | sh
 ```
 
 **Windows**, in PowerShell. Install [VB-CABLE](https://vb-audio.com/Cable/) too.
 
 ```powershell
-irm https://raw.githubusercontent.com/bartolomeooo/not-a-mic/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/bartolomeooo/not-a-mic/master/install.ps1 | iex
 ```
 
 If the app says "One step left", follow it. On macOS, click **Add microphone**.
