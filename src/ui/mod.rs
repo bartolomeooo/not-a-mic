@@ -17,16 +17,25 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use theme::{Palette, bold, icons, palette, with_icon};
 use widgets::{
-    Level, SILENCE_DB, WaveView, badge, card, meter, picture_button, reading, round_button, toggle,
-    volume,
+    Level, SILENCE_DB, WaveView, badge, card, logo_button, meter, picture_button, reading,
+    round_button, toggle, volume,
 };
 
 const READING_WIDTH: f32 = 44.0;
 const PERCENT_WIDTH: f32 = 36.0;
+const GHOST: &[u8] = include_bytes!("../../assets/ghost.png");
+const GHOST_MUTED: &[u8] = include_bytes!("../../assets/ghost-muted.png");
 const ICON_PIXELS: usize = 80;
 const FRAME: Duration = Duration::from_millis(16);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(33);
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
+
+fn picture(ctx: &Context, name: &str, png: &[u8]) -> TextureHandle {
+    let png = eframe::icon_data::from_png_bytes(png).expect("a valid built-in picture");
+    let size = [png.width as usize, png.height as usize];
+    let image = ColorImage::from_rgba_unmultiplied(size, &png.rgba);
+    ctx.load_texture(name, image, TextureOptions::LINEAR)
+}
 
 pub struct App {
     engine: Engine,
@@ -40,6 +49,8 @@ pub struct App {
     wave: WaveView,
     levels: HashMap<u64, Level>,
     icons: HashMap<String, Option<TextureHandle>>,
+    ghost: TextureHandle,
+    ghost_muted: TextureHandle,
     message: Option<String>,
 }
 
@@ -58,6 +69,8 @@ impl App {
             wave: WaveView::default(),
             levels: HashMap::new(),
             icons: HashMap::new(),
+            ghost: picture(&cc.egui_ctx, "ghost", GHOST),
+            ghost_muted: picture(&cc.egui_ctx, "ghost-muted", GHOST_MUTED),
             message: None,
         }
     }
@@ -116,13 +129,13 @@ impl App {
         self.master_level.update(if live { peak } else { 0.0 }, dt);
         card(ui, p, |ui| {
             ui.horizontal(|ui| {
-                let (symbol, fill, ink) = match (live, muted) {
-                    (_, true) => (icon::MICROPHONE_SLASH, p.danger, p.on_color),
-                    (true, _) => (icon::MICROPHONE, p.accent, p.on_accent),
-                    _ => (icon::MICROPHONE, p.weak, p.on_color),
+                let (ghost, fill) = match (live, muted) {
+                    (_, true) => (&self.ghost_muted, p.danger),
+                    (true, _) => (&self.ghost, p.accent),
+                    _ => (&self.ghost, p.weak),
                 };
                 let hint = if muted { "Unmute" } else { "Mute everything" };
-                if round_button(ui, symbol, 56.0, fill, ink).on_hover_text(hint).clicked() {
+                if logo_button(ui, ghost, fill, hint).on_hover_text(hint).clicked() {
                     self.engine.set_muted(!muted);
                 }
                 ui.add_space(6.0);
