@@ -52,7 +52,7 @@ pub fn picture_button(ui: &mut Ui, p: Palette, picture: &TextureHandle, off: boo
     ui.painter().image(picture.id(), rect, whole, tint);
     if off {
         let center = rect.right_bottom() - vec2(9.0, 9.0);
-        ui.painter().circle(center, 10.0, p.danger, (2.0, p.background));
+        ui.painter().circle(center, 10.0, p.danger, (2.0, p.card));
         let icon = egui_phosphor::regular::SPEAKER_SLASH;
         ui.painter().text(center, Align2::CENTER_CENTER, icon, icons(12.0), p.on_color);
     }

@@ -151,7 +151,8 @@ impl App {
                 }
             });
         });
-        card(ui, p, |ui| {
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 let (ghost, fill) = match (live, muted) {
                     (_, true) => (&self.ghost_muted, p.danger),
@@ -164,7 +165,7 @@ impl App {
                     ui.add_space(4.0);
                     let title = format!("Select \u{201C}{}\u{201D} as input", platform::MIC_NAME);
                     ui.label(RichText::new(title).font(bold(18.0)));
-                    let hint = "in Zoom, Discord, OBS or any other app";
+                    let hint = "in any app that uses a microphone";
                     ui.label(RichText::new(hint).color(p.weak));
                 });
             });
@@ -215,25 +216,28 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.add_menu(ui, p));
         });
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            if self.engine.sources.is_empty() {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(40.0);
-                    ui.label(RichText::new("Nothing in the mix yet").font(bold(15.0)));
-                    let hint = "Add your microphone or an app, such as Spotify.";
-                    ui.label(RichText::new(hint).color(p.weak));
-                });
-            }
-            let any_solo = self.engine.sources.iter().any(|s| s.config.solo);
             let mut remove = None;
-            for i in 0..self.engine.sources.len() {
-                let id = self.engine.sources[i].id();
-                if i > 0 {
-                    ui.separator();
+            card(ui, p, |ui| {
+                if self.engine.sources.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(20.0);
+                        ui.label(RichText::new("Nothing in the mix yet").font(bold(15.0)));
+                        let hint = "Add your microphone or the sound of an app.";
+                        ui.label(RichText::new(hint).color(p.weak));
+                        ui.add_space(20.0);
+                    });
                 }
-                if self.source_row(ui, p, i, any_solo, dt) {
-                    remove = Some(id);
+                let any_solo = self.engine.sources.iter().any(|s| s.config.solo);
+                for i in 0..self.engine.sources.len() {
+                    let id = self.engine.sources[i].id();
+                    if i > 0 {
+                        ui.separator();
+                    }
+                    if self.source_row(ui, p, i, any_solo, dt) {
+                        remove = Some(id);
+                    }
                 }
-            }
+            });
             if let Some(id) = remove {
                 self.engine.remove_source(id);
                 self.levels.remove(&id);
