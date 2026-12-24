@@ -24,12 +24,12 @@ microphone access for your terminal.
 
 1. Create a branch in your fork.
 2. Make the change and run `./scripts/check.sh`.
-3. Open a pull request to `main` and say how you tested it.
+3. Open a pull request to `master` and say how you tested it.
 
 CI runs the same checks on macOS, Linux and Windows, and also checks the licenses
 and known security problems of dependencies. Your first pull request waits until the
 maintainer starts CI. Only the maintainer merges, and each pull request becomes one
-commit on `main`.
+commit on `master`.
 
 ## Rules for the code
 
