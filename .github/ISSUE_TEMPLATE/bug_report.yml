@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: System
+      options: [macOS, Linux, Windows]
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: System version
+      placeholder: macOS 15.6, Ubuntu 26.04 with PipeWire, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Devices
+      description: Output of `cargo run -- --list-devices`. Remove device names you do not want to share.
+      render: text

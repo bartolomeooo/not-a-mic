@@ -1,78 +1,78 @@
-# PatchMic
+# Not a Mic
 
-Mix any audio inputs into one virtual microphone. Pick the sources, set their
-levels, and choose that microphone in Zoom, Discord, OBS or any other app.
+A virtual microphone that carries whatever you put into it. Mix your real
+microphones with the sound of your computer, then choose **Not a Mic** as the
+microphone in Zoom, Discord, OBS or any other app.
 
-![PatchMic window](docs/screenshot.png)
-
-- Several microphones and interfaces at once, plus system audio
-- Gain, mute, solo, mono and a level meter for each source
-- One button that mutes everything
-- A limiter, so a loud mix never clips
-- Monitoring on headphones
-- Reconnects devices that were unplugged
-
-## Status
-
-Early version.
-
-| System  | Virtual microphone comes from | State |
-|---------|-------------------------------|-------|
-| macOS 14.2+ | [BlackHole](https://github.com/ExistentialAudio/BlackHole), installed separately | Tested end to end |
-| Linux   | PipeWire or PulseAudio, created automatically | Compiles, not tried on a real desktop yet |
-| Windows | [VB-CABLE](https://vb-audio.com/Cable/), installed separately (not open source) | Compiles, not tried yet |
-
-System audio needs macOS 14.6 or newer. On Linux it is listed among the inputs as
-"Monitor of ...".
-
-## Run
-
-You need [Rust](https://rustup.rs) 1.87 or newer. On Linux also install
-`libasound2-dev` and `pulseaudio-utils`.
-
-```sh
-cargo run --release
-```
-
-On macOS, build an app bundle instead, so the microphone permission belongs to
-PatchMic and not to your terminal:
-
-```sh
-./scripts/bundle-macos.sh && open dist/PatchMic.app
-```
-
-`patchmic --headless` runs the saved mix without a window, and
-`patchmic --list-devices` prints what the system sees.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot-light.png" width="460" alt="The Not a Mic window with two sources">
+</picture>
 
 ## How it works
 
 ```
-mic 1 ────────► ring buffer ► resampler ► gain ─┐
-mic 2 ────────► ring buffer ► resampler ► gain ─┼► mix ► limiter ► virtual cable ► other apps
-system audio ─► ring buffer ► resampler ► gain ─┘                └► headphones
+your microphone ──┐
+second microphone ┼─► Not a Mic app ─► "Not a Mic" microphone ─► Zoom, Discord, OBS
+computer sound ───┘    (volume, mute,
+                        mix, limiter)
 ```
 
-Every device has its own clock, and no two run at exactly the same speed. Each
-source therefore has its own buffer and a resampler that follows the drift. The
-virtual cable's clock drives the mix.
+The app records every source you add, mixes them, and plays the result into a
+virtual microphone. Other apps see it as an ordinary microphone.
 
-| File | Contents |
-|------|----------|
-| `src/dsp.rs` | Mixer, resampler, limiter. No I/O, no locks, no allocation |
-| `src/engine.rs` | Audio streams, reconnecting, feedback checks |
-| `src/platform.rs` | Differences between systems |
-| `src/app.rs` | Window |
+| System | Where the microphone comes from | State |
+|--------|---------------------------------|-------|
+| macOS 14.2+ | Our own [driver](driver/README.md), added with one click | Works in tests, needs more real use |
+| Linux | PipeWire or PulseAudio, created automatically | Needs testers |
+| Windows | [VB-CABLE](https://vb-audio.com/Cable/), a free driver you install yourself; it appears as "CABLE Output" | Needs testers |
 
-## Tests
+## Run it
 
-```sh
-cargo test
-cargo test -- --ignored
-```
+1. Install [Rust](https://rustup.rs): 1.87 or newer, or 1.88 on Linux.
+2. On Debian or Ubuntu, also run `sudo apt install libasound2-dev pkg-config pulseaudio-utils`.
+   On macOS, run `xcode-select --install` if you do not have the command line tools.
+3. In the project folder, start the app:
 
-The first command needs no audio devices. The second plays a tone through the
-virtual microphone and records it back.
+   ```sh
+   cargo run --release
+   ```
+
+   On macOS, build the app bundle instead, so that macOS asks for microphone access
+   in the app's own name:
+
+   ```sh
+   ./scripts/bundle-macos.sh
+   open "dist/Not a Mic.app"
+   ```
+
+4. If the app says "One step left", follow it. On macOS, click **Add microphone**.
+
+## Try it
+
+1. Click **Add source** and pick **Test tone**.
+2. Open any app that can record or show a microphone level, and choose
+   **Not a Mic** there. You should hear a steady tone.
+3. Remove the tone and add your real microphone or the sound of your computer.
+
+To hear the mix yourself, pick your headphones next to **Listen**.
+
+If something does not work, include the output of `cargo run -- --list-devices` in
+your [bug report](../../issues/new/choose).
+
+To remove the microphone from your system, run `cargo run -- --uninstall-mic`.
+
+## Contribute
+
+Reports from Linux and Windows are the most useful help right now. To change the
+code, start here:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): tests, rules and ideas for a first change
+- [src/README.md](src/README.md): how the code is organized
+- [driver/README.md](driver/README.md): the macOS driver
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[GPL-3.0-or-later](LICENSE). The macOS driver is based on
+[BlackHole](https://github.com/ExistentialAudio/BlackHole) (GPL-3.0), the font is
+[Inter](https://github.com/rsms/inter) ([OFL](assets/Inter-LICENSE.txt)).

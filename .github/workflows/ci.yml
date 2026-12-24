@@ -17,11 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pulseaudio pulseaudio-utils
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config pulseaudio pulseaudio-utils
       - run: rustup component add clippy rustfmt
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - if: runner.os == 'macOS'
+        run: ./scripts/test-macos-driver.sh
       - name: End to end through a virtual microphone
         if: runner.os == 'Linux'
         run: |
