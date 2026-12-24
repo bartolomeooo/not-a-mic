@@ -1,0 +1,32 @@
+name: I tried it
+description: Tell us how it works on your computer, even if everything is fine
+title: "Tested on "
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for testing. Reports from Linux and Windows help the most.
+  - type: input
+    attributes:
+      label: System and version
+      placeholder: Ubuntu 26.04 with PipeWire
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: What worked?
+      description: Check what you tried and what worked. Leave the rest empty.
+      options:
+        - label: Installing and starting the app
+        - label: Another app shows the virtual microphone
+        - label: The test tone is heard in another app
+        - label: My real microphone is heard in another app
+        - label: The sound of one app is heard in another app (macOS only)
+        - label: Volume, mute, Solo and Mono
+        - label: My sources are still there after a restart
+  - type: input
+    attributes:
+      label: Which app did you listen in?
+      placeholder: A call, a recorder, a browser
+  - type: textarea
+    attributes:
+      label: What did not work or was confusing?

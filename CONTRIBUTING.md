@@ -1,6 +1,7 @@
 # Contributing
 
-Bug reports, test results and pull requests are all welcome. For a large change,
+Bug reports, test results and pull requests are all welcome. Each has a short form that
+tells you what to include: [open an issue](../../issues/new/choose). For a large change,
 open an issue first, so we can agree on the approach before you spend time on it.
 
 ## Set up
@@ -24,7 +25,8 @@ microphone access for your terminal.
 
 1. Create a branch in your fork.
 2. Make the change and run `./scripts/check.sh`.
-3. Open a pull request to `master` and say how you tested it.
+3. Open a pull request to `master`. The template asks what changed and how you tested
+   it. You do not need every system: say which one you used, and CI covers the rest.
 
 CI runs the same checks on macOS, Linux and Windows, and also checks the licenses
 and known security problems of dependencies. Your first pull request waits until the
@@ -49,14 +51,3 @@ CI enforces most of these:
 - Do not edit `driver/BlackHole.c`. See [driver/README.md](driver/README.md).
 
 By contributing you agree that your work is licensed under GPL-3.0-or-later.
-
-## Ideas for a first change
-
-- Try the app on your Linux or Windows machine and report what happens
-- Recording single apps on Linux and Windows: `list_apps` and `record_app` of the
-  `Platform` trait
-- A global shortcut that mutes everything
-- An icon in the menu bar or system tray
-- Playing sound files as a source
-- Noise suppression for microphones
-- Packages for Homebrew, winget or Flathub

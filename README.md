@@ -110,7 +110,7 @@ Remove the microphone first, then delete the app:
 Reports from Linux and Windows are the most useful help right now. To change the
 code, start here:
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): tests, rules and ideas for a first change
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to test and send a change
 - [src/README.md](src/README.md): how the code is organized
 - [driver/README.md](driver/README.md): the macOS driver
 - [docs/releasing.md](docs/releasing.md): how a new version reaches people
