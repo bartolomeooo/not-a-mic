@@ -16,7 +16,8 @@ cargo test
 | Command | What it checks | Needs |
 |---------|----------------|-------|
 | `cargo test` | Mixing, resampling, settings, feedback rules | Nothing |
-| `cargo test -- --ignored` | A tone goes into the virtual microphone and is recorded back | The Not a Mic microphone (not on Windows without VB-CABLE) |
+| `cargo test tone_comes -- --ignored` | A tone goes into the virtual microphone and is recorded back | The virtual microphone |
+| `cargo test records_only -- --ignored` | Recording a single app on macOS | macOS, and permission for your terminal to record system audio |
 | `./scripts/test-macos-driver.sh` | The macOS driver, without installing it | macOS |
 
 The second one records from the virtual microphone, so macOS may ask for
@@ -45,6 +46,8 @@ By contributing you agree that your work is licensed under GPL-3.0-or-later.
 ## Ideas for a first change
 
 - Try the app on your Linux or Windows machine and report what happens
+- Recording single apps on Linux and Windows: `list_apps` and `record_app` in
+  `src/platform/`
 - A global shortcut that mutes everything
 - An icon in the menu bar or system tray
 - Playing sound files as a source

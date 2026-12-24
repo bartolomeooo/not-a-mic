@@ -28,4 +28,4 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           pulseaudio --start --exit-idle-time=-1
-          cargo test --locked -- --ignored --nocapture
+          cargo test --locked tone_comes -- --ignored --nocapture

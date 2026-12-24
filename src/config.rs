@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub enum SourceKind {
     Input,
     SystemAudio,
+    App,
     TestTone,
 }
 

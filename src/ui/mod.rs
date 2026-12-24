@@ -1,7 +1,7 @@
 mod theme;
 mod widgets;
 
-use crate::audio::{DeviceInfo, host, list_devices};
+use crate::audio::{DeviceInfo, Snapshot, host};
 use crate::config::{Config, DeviceRef, SourceConfig, SourceKind};
 use crate::dsp::volume_to_gain;
 use crate::engine::Engine;
@@ -19,18 +19,13 @@ use widgets::{badge, card, meter, round_button, to_db, volume};
 
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
 
-struct Scan {
-    devices: Vec<DeviceInfo>,
-    mic_present: bool,
-}
-
 pub struct App {
     engine: Engine,
     path: PathBuf,
     saved: Config,
     last_save: Instant,
-    scans: Receiver<Scan>,
-    scan: Option<Scan>,
+    scans: Receiver<Snapshot>,
+    scan: Option<Snapshot>,
     install: Option<Receiver<anyhow::Result<()>>>,
     levels: HashMap<Option<u64>, f32>,
     message: Option<String>,
@@ -59,7 +54,7 @@ impl App {
     fn poll(&mut self) {
         self.engine.collect_trash();
         if let Some(scan) = self.scans.try_iter().last() {
-            self.engine.tick(&scan.devices, scan.mic_present);
+            self.engine.tick(&scan);
             self.scan = Some(scan);
         }
         if let Some(result) = self.install.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -169,7 +164,7 @@ impl App {
                         ui.add_space(20.0);
                         ui.label(RichText::new("Nothing in the mix yet").font(bold(15.0)));
                         ui.label(
-                            RichText::new("Add your microphone or the sound of your computer.")
+                            RichText::new("Add your microphone or an app, such as Spotify.")
                                 .color(p.weak),
                         );
                         ui.add_space(20.0);
@@ -210,6 +205,7 @@ impl App {
                         (true, _) => icon::SPEAKER_SLASH,
                         (_, SourceKind::Input) => icon::MICROPHONE,
                         (_, SourceKind::SystemAudio) => icon::SPEAKER_HIGH,
+                        (_, SourceKind::App) => icon::APP_WINDOW,
                         (_, SourceKind::TestTone) => icon::WAVE_SINE,
                     };
                     let (fill, ink) = if c.mute {
@@ -294,9 +290,11 @@ impl App {
                     .collect()
             };
             section(ui, "Microphones", icon::MICROPHONE, SourceKind::Input, pick(|d| d.input));
+            let apps = self.scan.iter().flat_map(|s| &s.apps).map(|a| a.device.clone()).collect();
+            section(ui, "Apps", icon::APP_WINDOW, SourceKind::App, apps);
             section(
                 ui,
-                "Sound of this computer",
+                "Everything playing on",
                 icon::SPEAKER_HIGH,
                 SourceKind::SystemAudio,
                 pick(can_capture),
@@ -407,17 +405,15 @@ fn can_capture(d: &DeviceInfo) -> bool {
     d.output && !unsupported
 }
 
-fn start_scanning() -> Receiver<Scan> {
+fn start_scanning() -> Receiver<Snapshot> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let host = host();
         loop {
-            if let Ok(mut devices) = list_devices(&host) {
-                if !platform::mic_present(&devices) && platform::prepare_mic().is_ok() {
-                    devices = list_devices(&host).unwrap_or(devices);
-                }
-                let mic_present = platform::mic_present(&devices);
-                if tx.send(Scan { devices, mic_present }).is_err() {
+            if let Ok(snapshot) =
+                Snapshot::take(&host).inspect_err(|e| eprintln!("cannot list devices: {e:#}"))
+            {
+                if tx.send(snapshot).is_err() {
                     return;
                 }
             }

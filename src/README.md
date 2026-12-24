@@ -58,3 +58,14 @@ Create a file in `platform/` with the functions listed in `platform/mod.rs`:
 | `mic_present` | Whether the microphone is there |
 | `install_mic`, `uninstall_mic` | Add or remove it with the user's permission |
 | `open_mic` | Starts playing the mix into it |
+| `list_apps` | Apps that use audio, each with its processes |
+| `record_app` | Records only those processes |
+
+`no_apps.rs` stands in for the last two where they are not written yet.
+
+## Recording one app
+
+On macOS, `platform/macos/apps.rs` asks the system for a process tap and wraps it in
+a private aggregate device. Browsers and similar apps play sound from helper
+processes, so all processes inside the same `.app` count as one app. When that set
+changes, `Engine::tick` opens the tap again.

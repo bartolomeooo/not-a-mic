@@ -1,5 +1,6 @@
 use crate::config::DeviceRef;
 use crate::dsp::Frame;
+use crate::platform;
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -19,6 +20,29 @@ pub struct DeviceInfo {
     pub device: DeviceRef,
     pub input: bool,
     pub output: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppInfo {
+    pub device: DeviceRef,
+    pub processes: Vec<u32>,
+}
+
+pub struct Snapshot {
+    pub devices: Vec<DeviceInfo>,
+    pub apps: Vec<AppInfo>,
+    pub mic_present: bool,
+}
+
+impl Snapshot {
+    pub fn take(host: &cpal::Host) -> Result<Self> {
+        let mut devices = list_devices(host)?;
+        if !platform::mic_present(&devices) && platform::prepare_mic().is_ok() {
+            devices = list_devices(host)?;
+        }
+        let mic_present = platform::mic_present(&devices);
+        Ok(Self { devices, apps: platform::list_apps(), mic_present })
+    }
 }
 
 pub fn host() -> cpal::Host {

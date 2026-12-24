@@ -1,18 +1,15 @@
+mod apps;
+mod device;
+
+pub use apps::{list_apps, record_app};
+
 use super::Setup;
 use crate::audio::{DeviceInfo, Health, OpenStream, Render, write_frame};
 use anyhow::{Context, Result, bail, ensure};
-use objc2_core_audio::{
-    AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
-    AudioDeviceStop, AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
-    kAudioDevicePropertyNominalSampleRate, kAudioHardwarePropertyTranslateUIDToDevice,
-    kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
-};
-use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
-use objc2_core_foundation::CFString;
-use std::ffi::c_void;
+use device::{DeviceIo, device_rate, device_with_uid};
+use objc2_core_audio::AudioObjectID;
 use std::path::Path;
 use std::process::Command;
-use std::ptr::{NonNull, null};
 
 pub const MIC_NAME: &str = "Not a Mic";
 const PLAYBACK_UID: &str = "NotAMic_2_UID";
@@ -108,111 +105,22 @@ fn run_as_admin(command: &str, prompt: &str) -> Result<()> {
     Ok(())
 }
 
-fn property<T, Q>(
-    object: AudioObjectID,
-    selector: u32,
-    qualifier: Option<&Q>,
-    value: &mut T,
-) -> bool {
-    let mut address = AudioObjectPropertyAddress {
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut size = size_of::<T>() as u32;
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            object,
-            NonNull::from(&mut address),
-            qualifier.map_or(0, |_| size_of::<Q>() as u32),
-            qualifier.map_or(null(), |q| (q as *const Q).cast()),
-            NonNull::from(&mut size),
-            NonNull::from(value).cast(),
-        )
-    };
-    status == 0
-}
-
-fn device_with_uid(uid: &str) -> Option<AudioObjectID> {
-    let uid = CFString::from_str(uid);
-    let uid: *const CFString = &*uid;
-    let mut id: AudioObjectID = 0;
-    let system = kAudioObjectSystemObject as AudioObjectID;
-    let found = property(system, kAudioHardwarePropertyTranslateUIDToDevice, Some(&uid), &mut id);
-    (found && id != 0).then_some(id)
-}
-
 fn playback_device() -> Option<AudioObjectID> {
     device_with_uid(PLAYBACK_UID)
 }
 
-struct State {
-    render: Render,
-    health: Health,
-}
-
-struct Playback {
-    device: AudioObjectID,
-    proc_id: AudioDeviceIOProcID,
-    state: *mut State,
-}
-
-impl Drop for Playback {
-    fn drop(&mut self) {
-        unsafe {
-            AudioDeviceStop(self.device, self.proc_id);
-            AudioDeviceDestroyIOProcID(self.device, self.proc_id);
-            drop(Box::from_raw(self.state));
-        }
-    }
-}
-
-unsafe extern "C-unwind" fn io_proc(
-    _: AudioObjectID,
-    _: NonNull<AudioTimeStamp>,
-    _: NonNull<AudioBufferList>,
-    _: NonNull<AudioTimeStamp>,
-    output: NonNull<AudioBufferList>,
-    _: NonNull<AudioTimeStamp>,
-    state: *mut c_void,
-) -> i32 {
-    let (state, list) = unsafe { (&mut *state.cast::<State>(), output.as_ref()) };
-    state.health.beat();
-    let buffer = list.mBuffers[0];
-    let channels = buffer.mNumberChannels as usize;
-    if list.mNumberBuffers == 0 || channels == 0 || buffer.mData.is_null() {
-        return 0;
-    }
-    let samples = buffer.mDataByteSize as usize / size_of::<f32>();
-    let data = unsafe { std::slice::from_raw_parts_mut(buffer.mData.cast::<f32>(), samples) };
-    (state.render)(samples / channels, &mut |i, frame| {
-        write_frame(&mut data[i * channels..][..channels], frame)
-    });
-    0
-}
-
 pub fn open_mic(_: &cpal::Host, make_render: impl FnOnce(u32) -> Render) -> Result<OpenStream> {
     let device = playback_device().context("the Not a Mic microphone is not installed")?;
-    let mut rate = 0f64;
-    let known = property::<_, ()>(device, kAudioDevicePropertyNominalSampleRate, None, &mut rate);
-    ensure!(known && rate > 0.0, "cannot read the microphone's sample rate");
-    let rate = rate as u32;
-
+    let rate = device_rate(device)?;
+    let mut render = make_render(rate);
     let health = Health::default();
-    let state =
-        Box::into_raw(Box::new(State { render: make_render(rate), health: health.clone() }));
-    let mut proc_id: AudioDeviceIOProcID = None;
-    let status = unsafe {
-        AudioDeviceCreateIOProcID(device, Some(io_proc), state.cast(), NonNull::from(&mut proc_id))
-    };
-    if status != 0 {
-        drop(unsafe { Box::from_raw(state) });
-        bail!("cannot open the Not a Mic microphone (error {status})");
-    }
-    let playback = Playback { device, proc_id, state };
-    let status = unsafe { AudioDeviceStart(device, proc_id) };
-    ensure!(status == 0, "cannot start the Not a Mic microphone (error {status})");
-    Ok(OpenStream::new(playback, rate, health))
+    let io = DeviceIo::start(device, health.clone(), move |_, output| {
+        let channels = output.channels;
+        render(output.samples.len() / channels, &mut |i, frame| {
+            write_frame(&mut output.samples[i * channels..][..channels], frame)
+        });
+    })?;
+    Ok(OpenStream::new(io, rate, health))
 }
 
 #[cfg(test)]

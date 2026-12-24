@@ -1,4 +1,5 @@
 use super::Setup;
+pub use super::no_apps::{list_apps, record_app};
 use crate::audio::{self, DeviceInfo, OpenStream, Render};
 use anyhow::{Context, Result, bail, ensure};
 use std::process::Command;

@@ -82,8 +82,7 @@ fn run_headless(config: Config) -> Result<()> {
         }
         std::thread::sleep(Duration::from_secs(2));
         engine.collect_trash();
-        let devices = audio::list_devices(&host)?;
-        engine.tick(&devices, platform::mic_present(&devices));
+        engine.tick(&audio::Snapshot::take(&host)?);
     }
 }
 
@@ -96,6 +95,9 @@ fn print_devices() -> Result<()> {
             _ => "out",
         };
         println!("{direction:7} {}  ({})", d.device.name, d.device.id);
+    }
+    for app in platform::list_apps() {
+        println!("app     {}", app.device.name);
     }
     let state = if platform::mic_present(&devices) { "ready" } else { "not installed" };
     println!("\nVirtual microphone: {state}");

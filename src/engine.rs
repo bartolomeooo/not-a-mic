@@ -1,11 +1,11 @@
-use crate::audio::{self, DeviceInfo, OpenStream};
+use crate::audio::{self, OpenStream, Snapshot};
 use crate::config::{Config, DeviceRef, SourceConfig, SourceKind};
 use crate::dsp::{
     Channel, ChannelParams, Command, Input, MAX_CHANNELS, MasterParams, Mixer, Reader, Trash,
     volume_to_gain,
 };
 use crate::platform;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -16,6 +16,7 @@ pub struct Source {
     pub params: Arc<ChannelParams>,
     stream: Option<OpenStream>,
     open_error: Option<String>,
+    processes: Vec<u32>,
 }
 
 impl Source {
@@ -142,7 +143,7 @@ impl Engine {
         Ok(())
     }
 
-    pub fn tick(&mut self, devices: &[DeviceInfo], mic_present: bool) {
+    pub fn tick(&mut self, now: &Snapshot) {
         if let Some(mic) = &mut self.mic {
             mic.stream.check_alive();
         }
@@ -155,16 +156,28 @@ impl Engine {
             }
         }
 
-        if !mic_present && self.mic.is_some() {
+        if !now.mic_present && self.mic.is_some() {
             self.mic = None;
         }
-        if mic_present && !self.is_live() {
+        if now.mic_present && !self.is_live() {
             self.restart();
             return;
         }
-        let present = |d: &DeviceRef| devices.iter().any(|p| p.device.id == d.id);
+        let present = |d: &DeviceRef| now.devices.iter().any(|p| p.device.id == d.id);
         for i in 0..self.sources.len() {
-            if self.sources[i].error().is_some() && present(&self.sources[i].config.device) {
+            let source = &self.sources[i];
+            let failed = source.error().is_some();
+            let reopen = match source.config.kind {
+                SourceKind::App => {
+                    let app = now.apps.iter().find(|a| a.device.id == source.config.device.id);
+                    match app {
+                        Some(app) => failed || app.processes != source.processes,
+                        None => !failed,
+                    }
+                }
+                _ => failed && present(&source.config.device),
+            };
+            if reopen {
                 self.open_source(i);
             }
         }
@@ -186,6 +199,7 @@ impl Engine {
             params: Arc::default(),
             stream: None,
             open_error: None,
+            processes: Vec::new(),
         };
         source.apply();
         self.next_id += 1;
@@ -233,15 +247,26 @@ impl Engine {
         let input = if source.config.kind == SourceKind::TestTone {
             Ok(Input::tone(out_rate))
         } else {
-            let system_audio = source.config.kind == SourceKind::SystemAudio;
             let meter = params.clone();
-            audio::find(&self.host, &source.config.device)
-                .and_then(|d| audio::record(&d, system_audio, move |peak| meter.meter.push(peak)))
-                .map(|(stream, rx)| {
-                    let reader = Reader::new(rx, stream.rate, out_rate);
-                    source.stream = Some(stream);
-                    Input::Device(reader)
-                })
+            let on_peak = move |peak| meter.meter.push(peak);
+            let device = &source.config.device;
+            let opened = match source.config.kind {
+                SourceKind::App => platform::list_apps()
+                    .into_iter()
+                    .find(|a| a.device.id == device.id)
+                    .with_context(|| format!("{} is not running", device.name))
+                    .and_then(|app| {
+                        source.processes = app.processes.clone();
+                        platform::record_app(&app, on_peak)
+                    }),
+                kind => audio::find(&self.host, device)
+                    .and_then(|d| audio::record(&d, kind == SourceKind::SystemAudio, on_peak)),
+            };
+            opened.map(|(stream, rx)| {
+                let reader = Reader::new(rx, stream.rate, out_rate);
+                source.stream = Some(stream);
+                Input::Device(reader)
+            })
         };
         let channel = match input {
             Ok(input) => Some(Box::new(Channel::new(id, params, input))),

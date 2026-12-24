@@ -2,14 +2,18 @@
 #[path = "linux.rs"]
 mod system;
 #[cfg(target_os = "macos")]
-#[path = "macos.rs"]
+#[path = "macos/mod.rs"]
 mod system;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
 mod system;
 
+#[cfg(not(target_os = "macos"))]
+mod no_apps;
+
 pub use system::{
-    MIC_NAME, SETUP, install_mic, is_own_device, mic_present, open_mic, prepare_mic, uninstall_mic,
+    MIC_NAME, SETUP, install_mic, is_own_device, list_apps, mic_present, open_mic, prepare_mic,
+    record_app, uninstall_mic,
 };
 
 pub struct Setup {
