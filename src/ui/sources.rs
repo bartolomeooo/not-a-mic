@@ -167,8 +167,8 @@ fn level_line(ui: &mut Ui, p: Palette, signal: &Signal) {
     ui.horizontal(|ui| {
         let gap = ui.spacing().item_spacing.x;
         ui.add_space(MUTE_BUTTON_SIZE + gap);
-        let color = if signal.reaches_the_mix { p.accent_text } else { p.hover };
-        meter(ui, p, signal.db, color, ui.available_width() - READING_WIDTH - gap);
+        let width = ui.available_width() - READING_WIDTH - gap;
+        meter(ui, p, signal.db, signal.reaches_the_mix, width);
         reading(ui, signal.decibels.clone(), READING_WIDTH, p.weak);
     });
 }

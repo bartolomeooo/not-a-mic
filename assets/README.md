@@ -14,7 +14,8 @@
 
 | Color | Value | Use |
 |-------|-------|-----|
-| Honey | `#F2B544` | The lead color. In the app, only for things that are on: the live output, sound that reaches it, Solo and Mono |
+| Honey | `#F2B544` | The lead color. In the app, only for things that are on: the live output, Solo and Mono |
+| Green to red | `quiet`, `loud` and `too_loud` in the theme | Only the level meters |
 | Cream | `#FBF6EC` | The ghost |
 | Ink | `#201F1D` | The face, and text on honey |
 
