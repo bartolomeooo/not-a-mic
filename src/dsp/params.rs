@@ -85,6 +85,7 @@ impl Default for ChannelParams {
 }
 
 pub struct MasterParams {
+    pub heard_input: AtomicBool,
     pub mute: AtomicBool,
     pub meter: Meter,
     pub waveform: Waveform,
@@ -94,6 +95,7 @@ pub struct MasterParams {
 impl Default for MasterParams {
     fn default() -> Self {
         Self {
+            heard_input: AtomicBool::new(false),
             mute: AtomicBool::new(false),
             meter: Meter::default(),
             waveform: Waveform::default(),

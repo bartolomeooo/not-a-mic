@@ -69,7 +69,7 @@ downloaded with a browser. The commands above check the file's checksum instead.
 If an app stays silent on macOS, allow Not a Mic in System Settings > Privacy &
 Security > Screen & System Audio Recording.
 
-To hear the mix yourself, pick your headphones next to **Listen**.
+To hear the mix yourself, pick your headphones next to **Hear the mix**.
 
 If something does not work, please open a [bug report](../../issues/new/choose).
 
