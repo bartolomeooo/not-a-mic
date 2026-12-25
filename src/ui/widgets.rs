@@ -1,11 +1,12 @@
 use super::theme::{Palette, bold, icons};
 use crate::config::Volume;
 use eframe::egui::{
-    self, Align2, Button, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, TextureHandle,
-    Ui, WidgetInfo, WidgetType, pos2, vec2,
+    self, Align2, Button, Color32, CornerRadius, CursorIcon, Mesh, Rect, Response, Sense,
+    TextureHandle, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 const SILENCE_DB: f32 = -60.0;
+const LOUDNESS_MARKS_DB: [f32; 4] = [SILENCE_DB, -24.0, -10.0, -1.0];
 
 fn to_db(gain: f32) -> f32 {
     (20.0 * gain.max(1e-6).log10()).clamp(SILENCE_DB, 0.0)
@@ -136,13 +137,44 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
         .show(ui, |ui| ui.label(egui::RichText::new(text).font(bold(12.0)).color(color)));
 }
 
-pub fn meter(ui: &mut Ui, p: Palette, db: f32, color: Color32, width: f32) {
-    const HEIGHT: f32 = 4.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
-    paint_track(ui, rect, p.control);
-    let share = (db - SILENCE_DB) / -SILENCE_DB;
-    if share > 0.005 {
-        paint_track(ui, rect.with_max_x(rect.left() + (width * share).max(HEIGHT)), color);
+pub fn meter(ui: &mut Ui, p: Palette, db: f32, reaches_the_mix: bool, width: f32) {
+    const HEIGHT: f32 = 6.0;
+    let (track, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
+    paint_track(ui, track, p.control);
+    if db <= SILENCE_DB + 0.3 {
+        return;
+    }
+    let inner = track.shrink2(vec2(HEIGHT / 2.0, 0.0));
+    let x_at = |db: f32| egui::remap_clamp(db, SILENCE_DB..=0.0, inner.x_range());
+    let color_at = |db: f32| if reaches_the_mix { loudness_color(p, db) } else { p.hover };
+
+    let mut bar = Mesh::default();
+    let marks = LOUDNESS_MARKS_DB.into_iter().filter(|mark| *mark < db).chain([db]);
+    for (i, mark) in (0u32..).zip(marks) {
+        let (x, color) = (x_at(mark), color_at(mark));
+        bar.colored_vertex(pos2(x, track.top()), color);
+        bar.colored_vertex(pos2(x, track.bottom()), color);
+        if i > 0 {
+            let first = 2 * (i - 1);
+            bar.add_triangle(first, first + 1, first + 2);
+            bar.add_triangle(first + 1, first + 2, first + 3);
+        }
+    }
+    let round_end = |db: f32| {
+        let center = pos2(x_at(db), track.center().y);
+        ui.painter().circle_filled(center, HEIGHT / 2.0, color_at(db));
+    };
+    round_end(SILENCE_DB);
+    round_end(db);
+    ui.painter().add(bar);
+}
+
+fn loudness_color(p: Palette, db: f32) -> Color32 {
+    let [_, quiet_until, loud_at, too_loud_at] = LOUDNESS_MARKS_DB;
+    if db < loud_at {
+        p.quiet.lerp_to_gamma(p.loud, egui::remap_clamp(db, quiet_until..=loud_at, 0.0..=1.0))
+    } else {
+        p.loud.lerp_to_gamma(p.too_loud, egui::remap_clamp(db, loud_at..=too_loud_at, 0.0..=1.0))
     }
 }
 
@@ -207,6 +239,14 @@ pub fn volume(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn louder_sound_goes_from_green_through_yellow_to_red() {
+        let p = crate::ui::theme::palette(&egui::Context::default());
+        assert_eq!(loudness_color(p, -50.0), p.quiet);
+        assert_eq!(loudness_color(p, -10.0), p.loud);
+        assert_eq!(loudness_color(p, 0.0), p.too_loud);
+    }
 
     #[test]
     fn level_moves_smoothly_and_settles() {

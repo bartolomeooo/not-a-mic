@@ -18,6 +18,9 @@ pub struct Palette {
     pub accent_text: Color32,
     pub on_accent: Color32,
     pub level: Color32,
+    pub quiet: Color32,
+    pub loud: Color32,
+    pub too_loud: Color32,
     pub danger: Color32,
 }
 
@@ -35,6 +38,9 @@ const DARK: Palette = Palette {
     accent_text: HONEY,
     on_accent: INK,
     level: Color32::from_rgb(172, 166, 156),
+    quiet: Color32::from_rgb(126, 178, 88),
+    loud: Color32::from_rgb(240, 196, 72),
+    too_loud: Color32::from_rgb(228, 78, 56),
     danger: Color32::from_rgb(232, 112, 88),
 };
 
@@ -49,6 +55,9 @@ const LIGHT: Palette = Palette {
     accent_text: Color32::from_rgb(158, 102, 6),
     on_accent: INK,
     level: Color32::from_rgb(138, 132, 123),
+    quiet: Color32::from_rgb(98, 152, 62),
+    loud: Color32::from_rgb(226, 170, 30),
+    too_loud: Color32::from_rgb(204, 54, 36),
     danger: Color32::from_rgb(190, 62, 44),
 };
 
