@@ -1,10 +1,12 @@
 use super::{
-    ChannelParams, Frame, LIMITER_CEILING, MAX_CHANNELS, MasterParams, Reader,
+    AUDIBLE, ChannelParams, Frame, LIMITER_CEILING, MAX_CHANNELS, MasterParams, Reader,
     WAVEFORM_PEAKS_PER_SECOND,
 };
 use rtrb::{Consumer, Producer};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+
+const TONE_PEAK: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ChannelId(pub u64);
@@ -25,11 +27,35 @@ pub struct Channel {
     pub params: Arc<ChannelParams>,
     pub input: Input,
     level: f32,
+    target_level: f32,
+    mono: bool,
 }
 
 impl Channel {
     pub fn new(id: ChannelId, params: Arc<ChannelParams>, input: Input) -> Self {
-        Self { id, params, input, level: 0.0 }
+        Self { id, params, input, level: 0.0, target_level: 0.0, mono: false }
+    }
+
+    fn begin_block(&mut self, frames: usize, any_solo: bool) {
+        let params = &self.params;
+        let silent = params.mute.load(Relaxed) || (any_solo && !params.solo.load(Relaxed));
+        self.target_level = if silent { 0.0 } else { params.gain.get() };
+        self.mono = params.mono.load(Relaxed);
+        match &mut self.input {
+            Input::Device(reader) => reader.begin_block(frames),
+            Input::Tone { .. } => params.meter.push(TONE_PEAK),
+        }
+    }
+
+    fn next(&mut self) -> Frame {
+        let frame = match &mut self.input {
+            Input::Device(reader) => reader.next(),
+            Input::Tone { phase, step } => {
+                *phase = (*phase + *step).fract();
+                [(*phase * std::f32::consts::TAU).sin() * TONE_PEAK; 2]
+            }
+        };
+        if self.mono { [(frame[0] + frame[1]) * 0.5; 2] } else { frame }
     }
 }
 
@@ -115,32 +141,17 @@ impl Mixer {
 
         let any_solo = self.channels.iter().any(|c| c.params.solo.load(Relaxed));
         for channel in &mut self.channels {
-            if let Input::Device(reader) = &mut channel.input {
-                reader.begin_block(frames);
-            }
+            channel.begin_block(frames, any_solo);
         }
         let master_target = if self.master.mute.load(Relaxed) { 0.0 } else { 1.0 };
 
-        let mut peak = 0f32;
+        let (mut peak, mut loudest_input) = (0f32, 0f32);
         for i in 0..frames {
             let mut mix = [0f32; 2];
             for channel in &mut self.channels {
-                let mut frame = match &mut channel.input {
-                    Input::Device(reader) => reader.next(),
-                    Input::Tone { phase, step } => {
-                        *phase = (*phase + *step).fract();
-                        let v = (*phase * std::f32::consts::TAU).sin() * 0.25;
-                        channel.params.meter.push(v);
-                        [v, v]
-                    }
-                };
-                let p = &channel.params;
-                if p.mono.load(Relaxed) {
-                    frame = [(frame[0] + frame[1]) * 0.5; 2];
-                }
-                let silent = p.mute.load(Relaxed) || (any_solo && !p.solo.load(Relaxed));
-                let target = if silent { 0.0 } else { p.gain.get() };
-                channel.level += (target - channel.level) * self.smoothing;
+                let frame = channel.next();
+                loudest_input = loudest_input.max(frame[0].abs()).max(frame[1].abs());
+                channel.level += (channel.target_level - channel.level) * self.smoothing;
                 mix[0] += frame[0] * channel.level;
                 mix[1] += frame[1] * channel.level;
             }
@@ -173,5 +184,8 @@ impl Mixer {
             write(i, out);
         }
         self.master.meter.push(peak);
+        if loudest_input > AUDIBLE {
+            self.master.heard_input.store(true, Relaxed);
+        }
     }
 }

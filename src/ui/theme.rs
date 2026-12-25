@@ -19,11 +19,10 @@ pub struct Palette {
     pub on_accent: Color32,
     pub level: Color32,
     pub danger: Color32,
-    pub on_color: Color32,
 }
 
 const HONEY: Color32 = Color32::from_rgb(242, 181, 68);
-const INK: Color32 = Color32::from_rgb(32, 31, 29);
+pub const INK: Color32 = Color32::from_rgb(32, 31, 29);
 
 const DARK: Palette = Palette {
     background: Color32::from_rgb(22, 21, 20),
@@ -37,7 +36,6 @@ const DARK: Palette = Palette {
     on_accent: INK,
     level: Color32::from_rgb(172, 166, 156),
     danger: Color32::from_rgb(232, 112, 88),
-    on_color: Color32::from_rgb(24, 23, 21),
 };
 
 const LIGHT: Palette = Palette {
@@ -52,7 +50,6 @@ const LIGHT: Palette = Palette {
     on_accent: INK,
     level: Color32::from_rgb(138, 132, 123),
     danger: Color32::from_rgb(190, 62, 44),
-    on_color: Color32::from_rgb(255, 254, 252),
 };
 
 pub fn palette(ctx: &Context) -> Palette {

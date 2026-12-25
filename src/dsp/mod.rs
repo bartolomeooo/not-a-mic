@@ -16,3 +16,4 @@ pub const MAX_CHANNELS: usize = 32;
 pub const WAVEFORM_PEAKS_PER_SECOND: u32 = 100;
 const WAVEFORM_PEAKS: usize = 4096;
 const LIMITER_CEILING: f32 = 0.97;
+const AUDIBLE: f32 = 0.001;

@@ -80,7 +80,8 @@ impl Engine {
             monitor_error: None,
         };
         for source in config.sources {
-            engine.push_source(source);
+            let source = engine.new_source(source);
+            engine.sources.push(source);
         }
         engine.apply_master();
         engine.restart();
@@ -109,6 +110,11 @@ impl Engine {
 
     pub fn take_peak(&self) -> f32 {
         self.master.meter.take()
+    }
+
+    pub fn sound_sensor(&self) -> impl Fn() -> bool + Send + 'static {
+        let master = self.master.clone();
+        move || master.heard_input.swap(false, Relaxed)
     }
 
     pub fn waveform(&self) -> &Waveform {
@@ -155,19 +161,26 @@ impl Engine {
     }
 
     pub fn add_source(&mut self, config: SourceConfig) -> Result<()> {
+        self.insert_source(self.sources.len(), config)
+    }
+
+    pub fn insert_source(&mut self, position: usize, config: SourceConfig) -> Result<()> {
         ensure!(self.sources.len() < MAX_CHANNELS, "at most {MAX_CHANNELS} sources");
         let duplicate =
             |s: &Source| s.config.kind == config.kind && s.config.device.id == config.device.id;
         ensure!(!self.sources.iter().any(duplicate), "{} is already added", config.device.name);
         check_feedback(&config, self.monitor_device.as_ref())?;
-        self.push_source(config);
-        self.open_source(self.sources.len() - 1);
+        let position = position.min(self.sources.len());
+        let source = self.new_source(config);
+        self.sources.insert(position, source);
+        self.open_source(position);
         Ok(())
     }
 
-    pub fn remove_source(&mut self, id: ChannelId) {
+    pub fn remove_source(&mut self, id: ChannelId) -> Option<(usize, SourceConfig)> {
+        let position = self.sources.iter().position(|s| s.id == id)?;
         self.send(Command::Remove(id));
-        self.sources.retain(|s| s.id != id);
+        Some((position, self.sources.remove(position).config))
     }
 
     pub fn set_monitor(&mut self, device: Option<DeviceRef>) -> Result<()> {
@@ -228,7 +241,7 @@ impl Engine {
         }
     }
 
-    fn push_source(&mut self, config: SourceConfig) {
+    fn new_source(&mut self, config: SourceConfig) -> Source {
         let source = Source {
             id: ChannelId(self.next_id),
             config,
@@ -239,7 +252,7 @@ impl Engine {
         };
         source.apply();
         self.next_id += 1;
-        self.sources.push(source);
+        source
     }
 
     fn send(&mut self, command: Command) {

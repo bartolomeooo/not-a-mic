@@ -5,7 +5,7 @@
 | `logo.svg` | The logo. Edit this one, then export the images below |
 | `icon.png` | macOS app icon: 1024 px, with the logo at 824 px in the middle of a transparent canvas |
 | `window-icon.png` | Window icon on Windows and Linux: 256 px, edge to edge |
-| `ghost.png`, `ghost-muted.png` | The ghost alone, 128 px, for the output section. When muted, its mouth is a flat line |
+| `ghost-body.png` | The ghost without tilt, eyes or mouth, 256 px. `src/ui/ghost.rs` draws the face, because it moves |
 | `Inter-*.ttf` | The interface font, under the [SIL Open Font License](Inter-LICENSE.txt) |
 
 `scripts/bundle-macos.sh` turns `icon.png` into the `.icns` file.
@@ -14,7 +14,7 @@
 
 | Color | Value | Use |
 |-------|-------|-----|
-| Honey | `#F2B544` | The lead color. In the app, only for things that are on: the live output, the waveform, Solo and Mono |
+| Honey | `#F2B544` | The lead color. In the app, only for things that are on: the live output, sound that reaches it, Solo and Mono |
 | Cream | `#FBF6EC` | The ghost |
 | Ink | `#201F1D` | The face, and text on honey |
 

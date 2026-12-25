@@ -3,14 +3,14 @@ use super::theme::{Palette, with_icon};
 use crate::audio::DeviceInfo;
 use crate::config::{DeviceRef, SourceConfig, SourceKind};
 use crate::platform::{Platform, System};
+use eframe::egui::containers::menu::MenuButton;
 use eframe::egui::{Button, RichText, ScrollArea, Ui, vec2};
 use egui_phosphor::regular as icon;
 
 impl App {
-    pub(super) fn add_menu(&mut self, ui: &mut Ui, p: Palette) {
+    pub(super) fn add_menu(&mut self, ui: &mut Ui, p: Palette, button: Button) {
         let mut add = None;
-        let label = with_icon(icon::PLUS, "Add source");
-        ui.menu_button(label, |ui| {
+        MenuButton::from_button(button).ui(ui, |ui| {
             ui.set_min_width(260.0);
             ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
                 let devices = self.scan.as_ref().map_or(&[][..], |s| &s.devices);

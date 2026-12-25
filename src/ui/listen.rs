@@ -1,6 +1,6 @@
 use super::App;
 use super::theme::{Palette, icons};
-use super::widgets::{SILENCE_DB, volume};
+use super::widgets::volume;
 use crate::platform::{Platform, System};
 use eframe::egui::{ComboBox, RichText, Ui};
 use egui_phosphor::regular as icon;
@@ -10,7 +10,7 @@ impl App {
         let mut choice = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new(icon::HEADPHONES).font(icons(20.0)));
-            ui.label("Listen");
+            ui.label("Hear the mix");
             let selected = self.engine.monitor_device().cloned();
             let name = selected.as_ref().map_or("Off", |d| &d.name);
             let combo =
@@ -29,13 +29,11 @@ impl App {
                     }
                 }
             });
-            response.response.on_hover_text("Hear the mix yourself. Use headphones.");
+            response.response.on_hover_text("Play the mix for yourself. Use headphones.");
             if selected.is_some() {
                 let width = ui.available_width();
                 let mut value = self.engine.monitor_volume();
-                if volume(ui, p, "Listening volume", &mut value, SILENCE_DB, p.level, width)
-                    .changed()
-                {
+                if volume(ui, p, "Listening volume", &mut value, p.level, width).changed() {
                     self.engine.set_monitor_volume(value);
                 }
             }

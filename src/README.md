@@ -3,7 +3,7 @@
 | Path | Contents |
 |------|----------|
 | `main.rs` | Command line options, window and headless mode |
-| `ui/` | The window. `mod.rs` holds the state, each section has its own file, `widgets.rs` has the controls, `theme.rs` colors and fonts |
+| `ui/` | The window. `mod.rs` holds the state, each section has its own file, `ghost.rs` and `wave.rs` draw the live output, `widgets.rs` has the controls, `theme.rs` colors and fonts |
 | `engine.rs` | Sources, reconnecting, protection against feedback |
 | `audio.rs` | Opening devices with [cpal](https://github.com/RustAudio/cpal) |
 | `dsp/` | `mixer.rs`, `reader.rs` (resampling) and `params.rs` (values shared between threads), with no device access |
@@ -70,9 +70,16 @@ system is not supported yet.
 ## Staying light
 
 The mixer needs very little: 32 sources take about 3% of one core on an Apple M1.
-Drawing the window costs more, so `App::frame_time` picks how often to draw: 30 times
-a second while sound moves, 15 in the background, 4 in silence, and once when the
-window is minimized.
+Drawing the window costs more, so `App::schedule_next_frame` picks how often to draw:
+30 times a second while sound moves, 15 in the background, and once a second in silence
+or when minimized. `Waker` checks for sound in between and wakes the window at once.
+
+## The ghost
+
+The ghost shows what other apps hear. Its mouth opens with the newest sound of the mix,
+and the same sound flows out of it as a wave. It sleeps after six seconds of silence,
+and closes its mouth when the output is muted. Its eyes follow the pointer. It has no
+animation of its own, so it adds no drawing in silence.
 
 ## Recording one app
 

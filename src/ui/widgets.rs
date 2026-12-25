@@ -1,12 +1,11 @@
 use super::theme::{Palette, bold, icons};
 use crate::config::Volume;
-use crate::dsp::{WAVEFORM_PEAKS_PER_SECOND, Waveform};
 use eframe::egui::{
-    self, Align2, Button, Color32, CornerRadius, CursorIcon, Mesh, Rect, Response, Sense,
-    StrokeKind, TextureHandle, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    self, Align2, Button, Color32, CornerRadius, CursorIcon, Rect, Response, Sense, TextureHandle,
+    Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
-pub const SILENCE_DB: f32 = -60.0;
+const SILENCE_DB: f32 = -60.0;
 
 fn to_db(gain: f32) -> f32 {
     (20.0 * gain.max(1e-6).log10()).clamp(SILENCE_DB, 0.0)
@@ -19,47 +18,37 @@ pub fn card(ui: &mut Ui, p: Palette, content: impl FnOnce(&mut Ui)) {
     });
 }
 
-pub fn round_button(ui: &mut Ui, icon: &str, size: f32, fill: Color32, ink: Color32) -> Response {
+pub fn icon_button(ui: &mut Ui, symbol: &str, size: f32, ink: Color32, action: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
-    let fill = if response.hovered() { fill.gamma_multiply(0.85) } else { fill };
-    ui.painter().circle_filled(rect.center(), size / 2.0, fill);
-    if response.has_focus() {
-        ui.painter().circle_stroke(rect.center(), size / 2.0 + 2.0, (1.5, ink));
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 8.0, ui.visuals().widgets.hovered.bg_fill);
     }
-    let font = icons(size * 0.48);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, font, ink);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    let font = icons(size * 0.72);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, symbol, font, ink);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, action));
+    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(action)
 }
 
-pub fn logo(ui: &mut Ui, logo: &TextureHandle, fill: Color32) {
-    const SIZE: f32 = 56.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(SIZE, SIZE), Sense::hover());
-    ui.painter().circle_filled(rect.center(), SIZE / 2.0, fill);
-    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    ui.painter().image(logo.id(), rect.shrink(8.0), whole, Color32::WHITE);
-}
-
-pub fn picture_button(ui: &mut Ui, p: Palette, picture: &TextureHandle, off: bool) -> Response {
-    const SIZE: f32 = 40.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(SIZE, SIZE), Sense::click());
-    let strength = match (off, response.hovered()) {
-        (true, _) => 0.35,
-        (false, true) => 0.85,
-        (false, false) => 1.0,
-    };
-    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    let tint = Color32::WHITE.gamma_multiply(strength);
-    ui.painter().image(picture.id(), rect, whole, tint);
-    if off {
-        let center = rect.right_bottom() - vec2(9.0, 9.0);
-        ui.painter().circle(center, 10.0, p.danger, (2.0, p.card));
-        let icon = egui_phosphor::regular::SPEAKER_SLASH;
-        ui.painter().text(center, Align2::CENTER_CENTER, icon, icons(12.0), p.on_color);
+pub fn source_picture(
+    ui: &mut Ui,
+    p: Palette,
+    picture: Option<&TextureHandle>,
+    symbol: &str,
+    size: f32,
+    dimmed: bool,
+) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let strength = if dimmed { 0.35 } else { 1.0 };
+    if let Some(picture) = picture {
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let tint = Color32::WHITE.gamma_multiply(strength);
+        ui.painter().image(picture.id(), rect, whole, tint);
+    } else {
+        ui.painter().circle_filled(rect.center(), size / 2.0, p.control);
+        let ink = p.text.gamma_multiply(strength);
+        let font = icons(size * 0.48);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, symbol, font, ink);
     }
-    if response.has_focus() {
-        ui.painter().rect_stroke(rect, 10.0, (1.5, p.text), StrokeKind::Outside);
-    }
-    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 pub fn toggle(ui: &mut Ui, p: Palette, text: &str, on: &mut bool) -> Response {
@@ -81,58 +70,12 @@ pub fn toggle(ui: &mut Ui, p: Palette, text: &str, on: &mut bool) -> Response {
 }
 
 pub fn reading(ui: &mut Ui, text: String, width: f32, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
     let font = egui::FontId::proportional(12.0);
     ui.painter().text(rect.right_center(), Align2::RIGHT_CENTER, text, font, color);
 }
 
-#[derive(Default)]
-pub struct WaveView {
-    position: f64,
-    moving: bool,
-}
-
-impl WaveView {
-    pub fn is_moving(&self) -> bool {
-        self.moving
-    }
-
-    pub fn show(&mut self, ui: &mut Ui, p: Palette, source: &Waveform, color: Color32, dt: f32) {
-        const HEIGHT: f32 = 48.0;
-        const PITCH: f32 = 3.0;
-        const PEAKS_PER_BAR: usize = 4;
-        const DELAY: f64 = 6.0;
-        const JUMP: f64 = 40.0;
-
-        let target = source.written() as f64 - DELAY;
-        self.position += dt as f64 * WAVEFORM_PEAKS_PER_SECOND as f64;
-        self.position += (target - self.position) * approach(dt, 0.5) as f64;
-        if (target - self.position).abs() > JUMP {
-            self.position = target;
-        }
-
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
-        let painter = ui.painter().with_clip_rect(rect);
-        let newest = self.position / PEAKS_PER_BAR as f64;
-        let count = (rect.width() / PITCH) as i64 + 2;
-        self.moving = false;
-        let mut bars = Mesh::default();
-        bars.reserve_vertices(count as usize * 4);
-        bars.reserve_triangles(count as usize * 2);
-        for bar in newest.floor() as i64 - count..newest.floor() as i64 {
-            let first = usize::try_from(bar * PEAKS_PER_BAR as i64).ok();
-            let peak = first.map_or(0.0, |first| source.loudest(first, PEAKS_PER_BAR));
-            let height = (peak.sqrt() * HEIGHT).max(2.0);
-            self.moving |= height > 2.0;
-            let x = rect.right() - ((newest - bar as f64) as f32 - 0.5) * PITCH;
-            let area = Rect::from_center_size(pos2(x, rect.center().y), vec2(2.0, height));
-            bars.add_colored_rect(area, if height > 2.0 { color } else { p.control });
-        }
-        painter.add(bars);
-    }
-}
-
-fn approach(dt: f32, seconds: f32) -> f32 {
+pub fn approach(dt: f32, seconds: f32) -> f32 {
     1.0 - (-dt / seconds).exp()
 }
 
@@ -194,19 +137,17 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
 }
 
 pub fn meter(ui: &mut Ui, p: Palette, db: f32, color: Color32, width: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
-    paint_level(ui, p, rect, db, color);
-}
-
-fn paint_level(ui: &Ui, p: Palette, rect: Rect, db: f32, color: Color32) {
-    let radius = CornerRadius::same(3);
-    ui.painter().rect_filled(rect, radius, p.control);
+    const HEIGHT: f32 = 4.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
+    paint_track(ui, rect, p.control);
     let share = (db - SILENCE_DB) / -SILENCE_DB;
     if share > 0.005 {
-        let width = (rect.width() * share).max(rect.height());
-        let filled = Rect::from_min_size(rect.min, vec2(width, rect.height()));
-        ui.painter().rect_filled(filled, radius, color);
+        paint_track(ui, rect.with_max_x(rect.left() + (width * share).max(HEIGHT)), color);
     }
+}
+
+fn paint_track(ui: &Ui, rect: Rect, color: Color32) {
+    ui.painter().rect_filled(rect, CornerRadius::same((rect.height() / 2.0) as u8), color);
 }
 
 pub fn volume(
@@ -214,13 +155,12 @@ pub fn volume(
     p: Palette,
     label: &str,
     volume: &mut Volume,
-    level_db: f32,
     color: Color32,
     width: f32,
 ) -> Response {
-    const KNOB: f32 = 8.0;
+    const KNOB: f32 = 7.0;
     let (rect, mut response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click_and_drag());
-    let track = Rect::from_center_size(rect.center(), vec2(width, 6.0));
+    let track = Rect::from_center_size(rect.center(), vec2(width, 4.0));
     let span = (track.left() + KNOB)..=(track.right() - KNOB);
 
     let mut value = volume.get();
@@ -244,8 +184,11 @@ pub fn volume(
         response.mark_changed();
     }
 
-    paint_level(ui, p, track, level_db, color);
     let x = egui::remap(value, 0.0..=Volume::MAX, span);
+    let unchanged = Rect::from_center_size(rect.center(), vec2(2.0, 12.0));
+    ui.painter().rect_filled(unchanged, 1.0, p.control);
+    paint_track(ui, track, p.control);
+    paint_track(ui, track.with_max_x(x), color);
     let radius = if response.hovered() || response.has_focus() { KNOB + 1.0 } else { KNOB };
     let center = pos2(x, rect.center().y);
     ui.painter().circle(center, radius, p.text, (2.0, p.card));
