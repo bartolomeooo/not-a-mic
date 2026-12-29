@@ -39,15 +39,17 @@ needs macOS 14.6 or newer; on Linux it is the microphone called "Monitor of ..."
 
 ## Install
 
-**macOS**
+**macOS and Linux**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/bartolomeooo/not-a-mic/master/install.sh | sh
 ```
 
-**Linux and Windows**: there is no ready-made version yet, but you can
-[build it yourself](#build-it-yourself). On Windows, install
-[VB-CABLE](https://vb-audio.com/Cable/) too.
+**Windows**, in PowerShell. Install [VB-CABLE](https://vb-audio.com/Cable/) too.
+
+```powershell
+irm https://raw.githubusercontent.com/bartolomeooo/not-a-mic/master/install.ps1 | iex
+```
 
 If the app says "One step left", follow it. On macOS, click **Add microphone**.
 
@@ -56,7 +58,7 @@ Checking contacts GitHub and sends nothing about you or your sound.
 
 You can also download the files from [Releases](../../releases/latest). The app has
 no paid Apple or Microsoft signature yet, so your system warns about a file
-downloaded with a browser. The command above checks the file's checksum instead.
+downloaded with a browser. The commands above check the file's checksum instead.
 
 ## Try it
 
