@@ -134,34 +134,60 @@ mod tests {
         assert_eq!(app.target, Path::new("/Applications/Not a Mic.app"));
     }
 
+    fn write_payload(path: &Path, text: &str) {
+        if cfg!(target_os = "macos") {
+            let contents = path.join("Contents");
+            fs::create_dir_all(contents.join("Resources")).unwrap();
+            fs::write(contents.join("Resources/text"), text).unwrap();
+            let plist = "<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key>\
+                         <string>test</string></dict></plist>";
+            fs::write(contents.join("Info.plist"), plist).unwrap();
+            run(Command::new("codesign").args(["--force", "--sign", "-"]).arg(path));
+        } else {
+            fs::write(path, text).unwrap();
+        }
+    }
+
+    fn read_payload(path: &Path) -> String {
+        let text = if cfg!(target_os = "macos") { "Contents/Resources/text" } else { "" };
+        let file = if text.is_empty() { path.to_owned() } else { path.join(text) };
+        fs::read_to_string(file).unwrap()
+    }
+
+    fn pack(source: &Path, archive: &Path) {
+        if cfg!(target_os = "macos") {
+            let payload = source.join(PAYLOAD);
+            run(Command::new("ditto").args(["-c", "-k", "--keepParent"]).arg(payload).arg(archive));
+        } else {
+            let mut tar = system_command("tar");
+            run(tar.arg("-cf").arg(archive).arg("-C").arg(source).arg(PAYLOAD));
+        }
+    }
+
+    fn run(command: &mut Command) {
+        assert!(command.output().unwrap().status.success());
+    }
+
     #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn the_program_is_swapped_and_a_bad_archive_changes_nothing() {
+    fn a_good_update_replaces_the_app_and_a_bad_one_changes_nothing() {
         let folder = std::env::temp_dir().join(format!("not-a-mic-swap-{}", std::process::id()));
         let (work, source) = (folder.join(WORK_FOLDER), folder.join("source"));
         fs::create_dir_all(&work).unwrap();
         fs::create_dir_all(&source).unwrap();
-        let app = Installation { target: folder.join("app") };
-        fs::write(&app.target, "old").unwrap();
-        let archive = work.join("update.tar");
+        let app = Installation { target: folder.join(PAYLOAD) };
+        write_payload(&app.target, "old");
+        let archive = work.join(ARCHIVE);
 
         fs::write(&archive, "not an archive").unwrap();
         assert!(app.replace(&work, &archive).is_err());
-        assert_eq!(fs::read(&app.target).unwrap(), b"old");
+        assert_eq!(read_payload(&app.target), "old");
         fs::remove_dir_all(work.join("new")).unwrap();
+        fs::remove_file(&archive).unwrap();
 
-        fs::write(source.join(PAYLOAD), "new").unwrap();
-        let packed = system_command("tar")
-            .arg("-cf")
-            .arg(&archive)
-            .arg("-C")
-            .arg(&source)
-            .arg(PAYLOAD)
-            .status()
-            .unwrap();
-        assert!(packed.success());
+        write_payload(&source.join(PAYLOAD), "new");
+        pack(&source, &archive);
         app.replace(&work, &archive).unwrap();
-        assert_eq!(fs::read(&app.target).unwrap(), b"new");
+        assert_eq!(read_payload(&app.target), "new");
         app.clean_up();
         assert!(!work.exists());
         fs::remove_dir_all(folder).unwrap();
