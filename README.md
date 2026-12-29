@@ -9,9 +9,11 @@ A virtual microphone that carries whatever you put into it. Mix your real
 microphones with the sound of single apps, such as Spotify, or of the whole
 computer, then choose **Not a Mic** as the microphone in Zoom, Discord, OBS or any other app.
 
+It is free and open source, and on macOS it is an alternative to Loopback.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" width="460" alt="The Not a Mic window with three sources">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif">
+  <img src="docs/demo-light.gif" width="460" alt="Adding Spotify next to a microphone in Not a Mic, then turning Spotify down to 60%">
 </picture>
 
 ## How it works
@@ -37,17 +39,15 @@ needs macOS 14.6 or newer; on Linux it is the microphone called "Monitor of ..."
 
 ## Install
 
-**macOS and Linux**
+**macOS**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/bartolomeooo/not-a-mic/master/install.sh | sh
 ```
 
-**Windows**, in PowerShell. Install [VB-CABLE](https://vb-audio.com/Cable/) too.
-
-```powershell
-irm https://raw.githubusercontent.com/bartolomeooo/not-a-mic/master/install.ps1 | iex
-```
+**Linux and Windows**: there is no ready-made version yet, but you can
+[build it yourself](#build-it-yourself). On Windows, install
+[VB-CABLE](https://vb-audio.com/Cable/) too.
 
 If the app says "One step left", follow it. On macOS, click **Add microphone**.
 
@@ -56,7 +56,7 @@ Checking contacts GitHub and sends nothing about you or your sound.
 
 You can also download the files from [Releases](../../releases/latest). The app has
 no paid Apple or Microsoft signature yet, so your system warns about a file
-downloaded with a browser. The commands above check the file's checksum instead.
+downloaded with a browser. The command above checks the file's checksum instead.
 
 ## Try it
 
