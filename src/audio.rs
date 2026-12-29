@@ -3,7 +3,10 @@ use crate::dsp::Frame;
 use crate::platform::{Platform, System};
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{
+    BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+    SupportedBufferSize, SupportedStreamConfig,
+};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::any::Any;
 use std::path::PathBuf;
@@ -13,6 +16,7 @@ use std::time::Duration;
 
 const OPEN_TIMEOUT: Option<Duration> = Some(Duration::from_secs(3));
 const STALLED_CHECKS: u32 = 3;
+const DELIVERIES_PER_SECOND: u32 = 100;
 
 pub type Render = Box<dyn FnMut(usize, &mut dyn FnMut(usize, Frame)) + Send>;
 
@@ -156,7 +160,7 @@ pub fn record(
         device.default_input_config()?
     };
     let format = config.sample_format();
-    let config = config.config();
+    let config = stream_config(&config);
     let rate = config.sample_rate;
     let (tx, rx) = RingBuffer::new(rate as usize / 2);
     let health = Health::default();
@@ -177,7 +181,7 @@ pub fn output_rate(device: &cpal::Device) -> Result<u32> {
 pub fn play(device: &cpal::Device, render: Render) -> Result<OpenStream> {
     let config = device.default_output_config()?;
     let format = config.sample_format();
-    let config = config.config();
+    let config = stream_config(&config);
     let health = Health::default();
     let stream = match format {
         SampleFormat::F32 => build_output::<f32>(device, config, render, &health),
@@ -187,6 +191,23 @@ pub fn play(device: &cpal::Device, render: Render) -> Result<OpenStream> {
     }?;
     stream.play()?;
     Ok(OpenStream::new(stream, config.sample_rate, health))
+}
+
+fn stream_config(supported: &SupportedStreamConfig) -> StreamConfig {
+    let mut config = supported.config();
+    if cfg!(target_os = "linux") {
+        config.buffer_size = short_deliveries(config.sample_rate, *supported.buffer_size());
+    }
+    config
+}
+
+fn short_deliveries(rate: u32, sizes: SupportedBufferSize) -> BufferSize {
+    match sizes {
+        SupportedBufferSize::Range { min, max } if min <= max => {
+            BufferSize::Fixed((rate / DELIVERIES_PER_SECOND).clamp(min, max))
+        }
+        _ => BufferSize::Default,
+    }
 }
 
 pub fn write_frame<T: Copy + FromSample<f32>>(out: &mut [T], [left, right]: Frame) {
@@ -255,4 +276,17 @@ where
         OPEN_TIMEOUT,
     )?;
     Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_moves_in_short_deliveries() {
+        let range = |min, max| SupportedBufferSize::Range { min, max };
+        assert_eq!(short_deliveries(48_000, range(1, 1 << 20)), BufferSize::Fixed(480));
+        assert_eq!(short_deliveries(48_000, range(1024, 8192)), BufferSize::Fixed(1024));
+        assert_eq!(short_deliveries(48_000, SupportedBufferSize::Unknown), BufferSize::Default);
+    }
 }
