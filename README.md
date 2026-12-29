@@ -9,9 +9,11 @@ A virtual microphone that carries whatever you put into it. Mix your real
 microphones with the sound of single apps, such as Spotify, or of the whole
 computer, then choose **Not a Mic** as the microphone in Zoom, Discord, OBS or any other app.
 
+It is free and open source, and on macOS it is an alternative to Loopback.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" width="460" alt="The Not a Mic window with three sources">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif">
+  <img src="docs/demo-light.gif" width="460" alt="Adding Spotify next to a microphone in Not a Mic, then turning Spotify down to 60%">
 </picture>
 
 ## How it works
